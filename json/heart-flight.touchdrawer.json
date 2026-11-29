@@ -1,0 +1,440 @@
+{
+  "items": [
+    {
+      "id": "ej235gzm2lmmx2dmjdv",
+      "name": "Background",
+      "type": "rect",
+      "attrs": {
+        "x": 0,
+        "y": 0,
+        "width": 800,
+        "height": 600,
+        "fill": "#060036"
+      },
+      "children": [],
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "scale": 1,
+      "opacity": 1,
+      "keys": [],
+      "hidden": false,
+      "locked": false
+    },
+    {
+      "id": "n4xtc50dkesmx2dmjdv",
+      "name": "HEART FLIGHT",
+      "type": "text",
+      "attrs": {
+        "x": 32,
+        "y": 43,
+        "fill": "#e7e4f4",
+        "font-size": 22,
+        "font-family": "Arial",
+        "font-weight": 600
+      },
+      "children": [],
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "scale": 1,
+      "opacity": 1,
+      "keys": [],
+      "hidden": false,
+      "locked": false,
+      "text": "HEART FLIGHT"
+    },
+    {
+      "id": "dhr9h0xrlmemx2dmjdv",
+      "name": "Follow path · reveal · particles · trails",
+      "type": "text",
+      "attrs": {
+        "x": 32,
+        "y": 68,
+        "fill": "#a7a6c0",
+        "font-size": 13,
+        "font-family": "Arial",
+        "font-weight": 600
+      },
+      "children": [],
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "scale": 1,
+      "opacity": 1,
+      "keys": [],
+      "hidden": false,
+      "locked": false,
+      "text": "Follow path · reveal · particles · trails"
+    },
+    {
+      "id": "nnci6g3hk2pmx2awyck",
+      "name": "Heart flight path",
+      "type": "path",
+      "attrs": {
+        "fill": "none",
+        "stroke": "#8b5cf6",
+        "stroke-width": 3,
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
+        "d": "M -110 490 C 65 490 300 500 400 420 C 485 352 610 270 610 190 C 610 65 465 65 400 160 C 335 65 190 65 190 190 C 190 270 315 352 400 420 C 500 500 735 490 910 490"
+      },
+      "children": [],
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "scale": 1,
+      "opacity": 1,
+      "keys": [
+        {
+          "t": 0,
+          "ease": "linear",
+          "x": 0,
+          "y": 0,
+          "rotation": 0,
+          "scale": 1,
+          "opacity": 1,
+          "d": "M -110 490 C 65 490 300 500 400 420 C 485 352 610 270 610 190 C 610 65 465 65 400 160 C 335 65 190 65 190 190 C 190 270 315 352 400 420 C 500 500 735 490 910 490",
+          "properties429": {
+            "attrs": {
+              "fill": "none",
+              "stroke": "#8b5cf6",
+              "stroke-width": 3,
+              "stroke-linecap": "round",
+              "stroke-linejoin": "round",
+              "d": "M -110 490 C 65 490 300 500 400 420 C 485 352 610 270 610 190 C 610 65 465 65 400 160 C 335 65 190 65 190 190 C 190 270 315 352 400 420 C 500 500 735 490 910 490"
+            },
+            "mods81": [
+              {
+                "kind": "reveal",
+                "enabled": true,
+                "count": 4,
+                "dx": 0,
+                "dy": 0,
+                "angle": 0,
+                "amount": 0,
+                "frequency": 8,
+                "phase": 0
+              },
+              {
+                "kind": "particles",
+                "enabled": true,
+                "count": 65,
+                "dx": 0,
+                "dy": 0,
+                "angle": -90,
+                "amount": 100,
+                "frequency": 8,
+                "phase": 0,
+                "preset": "Magic",
+                "speed": 85,
+                "size": 4,
+                "life": 1.4,
+                "gravity": -20,
+                "color": "#bc8cff",
+                "shape": "star",
+                "spread": 360,
+                "wind": 0,
+                "source": "Path tip",
+                "seed": 1,
+                "spin": 90,
+                "glow": 0
+              }
+            ]
+          }
+        },
+        {
+          "t": 8,
+          "ease": "linear",
+          "x": 0,
+          "y": 0,
+          "rotation": 0,
+          "scale": 1,
+          "opacity": 1,
+          "d": "M -110 490 C 65 490 300 500 400 420 C 485 352 610 270 610 190 C 610 65 465 65 400 160 C 335 65 190 65 190 190 C 190 270 315 352 400 420 C 500 500 735 490 910 490",
+          "properties429": {
+            "attrs": {
+              "fill": "none",
+              "stroke": "#8b5cf6",
+              "stroke-width": 3,
+              "stroke-linecap": "round",
+              "stroke-linejoin": "round",
+              "d": "M -110 490 C 65 490 300 500 400 420 C 485 352 610 270 610 190 C 610 65 465 65 400 160 C 335 65 190 65 190 190 C 190 270 315 352 400 420 C 500 500 735 490 910 490"
+            },
+            "mods81": [
+              {
+                "kind": "reveal",
+                "enabled": true,
+                "count": 4,
+                "dx": 0,
+                "dy": 0,
+                "angle": 0,
+                "amount": 100,
+                "frequency": 8,
+                "phase": 0
+              },
+              {
+                "kind": "particles",
+                "enabled": true,
+                "count": 65,
+                "dx": 0,
+                "dy": 0,
+                "angle": -90,
+                "amount": 100,
+                "frequency": 8,
+                "phase": 0,
+                "preset": "Magic",
+                "speed": 85,
+                "size": 4,
+                "life": 1.4,
+                "gravity": -20,
+                "color": "#bc8cff",
+                "shape": "star",
+                "spread": 360,
+                "wind": 0,
+                "source": "Path tip",
+                "seed": 1,
+                "spin": 90,
+                "glow": 0
+              }
+            ]
+          }
+        }
+      ],
+      "hidden": false,
+      "locked": false,
+      "mods81": [
+        {
+          "kind": "reveal",
+          "enabled": true,
+          "count": 4,
+          "dx": 0,
+          "dy": 0,
+          "angle": 0,
+          "amount": 0,
+          "frequency": 8,
+          "phase": 0
+        },
+        {
+          "kind": "particles",
+          "enabled": true,
+          "count": 65,
+          "dx": 0,
+          "dy": 0,
+          "angle": -90,
+          "amount": 100,
+          "frequency": 8,
+          "phase": 0,
+          "preset": "Magic",
+          "speed": 85,
+          "size": 4,
+          "life": 1.4,
+          "gravity": -20,
+          "color": "#bc8cff",
+          "shape": "star",
+          "spread": 360,
+          "wind": 0,
+          "source": "Path tip",
+          "seed": 1,
+          "spin": 90,
+          "glow": 0
+        }
+      ]
+    },
+    {
+      "id": "bnrn3764t3kmx2b3kkh",
+      "name": "Paper airplane",
+      "type": "g",
+      "attrs": {},
+      "children": [
+        {
+          "id": "tu7i9tpw1s8mx2b0yo9",
+          "name": "Triangle",
+          "type": "path",
+          "attrs": {
+            "fill": "#c6ccff",
+            "stroke": "none",
+            "stroke-width": 3,
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round",
+            "d": "M 416.19277 231.78451 L 416.13902 331.60669 L 347.21019 372.36623 Z "
+          },
+          "children": [],
+          "x": -16.65057374420877,
+          "y": -2.07537841796875,
+          "rotation": 0,
+          "scale": 1,
+          "opacity": 1,
+          "keys": [],
+          "hidden": false,
+          "locked": false
+        },
+        {
+          "id": "6s3vnuofomrmx2b2wsl",
+          "name": "Triangle copy",
+          "type": "path",
+          "attrs": {
+            "fill": "#9387ff",
+            "stroke": "none",
+            "stroke-width": 3,
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round",
+            "d": "M 416.19277 231.78451 L 486.09095 372.36623 L 416.13902 331.60669 Z "
+          },
+          "children": [],
+          "x": -17.427544849593062,
+          "y": -2.9837799072265625,
+          "rotation": 0,
+          "scale": 1,
+          "opacity": 1,
+          "keys": [],
+          "hidden": false,
+          "locked": false
+        }
+      ],
+      "x": 16.117132494959094,
+      "y": 362.11541466039534,
+      "rotation": 90.05245663859405,
+      "scale": 1,
+      "opacity": 1,
+      "keys": [
+        {
+          "t": 0,
+          "ease": "linear",
+          "x": 0,
+          "y": 0,
+          "rotation": 0,
+          "scale": 1,
+          "opacity": 1,
+          "stretchX": 0.32,
+          "stretchY": 0.42,
+          "properties429": {
+            "attrs": {},
+            "mods81": [
+              {
+                "kind": "followPath",
+                "enabled": true,
+                "count": 4,
+                "dx": 0,
+                "dy": 0,
+                "angle": 90,
+                "amount": 0,
+                "frequency": 8,
+                "phase": 0,
+                "orient": true,
+                "reverse": false,
+                "guide": "nnci6g3hk2pmx2awyck"
+              },
+              {
+                "kind": "trail",
+                "enabled": true,
+                "count": 8,
+                "dx": 0,
+                "dy": 0,
+                "angle": 0,
+                "amount": 60,
+                "frequency": 8,
+                "phase": 0,
+                "life": 0.6
+              }
+            ]
+          }
+        },
+        {
+          "t": 8,
+          "ease": "linear",
+          "x": 0,
+          "y": 0,
+          "rotation": 0,
+          "scale": 1,
+          "opacity": 1,
+          "stretchX": 0.32,
+          "stretchY": 0.42,
+          "properties429": {
+            "attrs": {},
+            "mods81": [
+              {
+                "kind": "followPath",
+                "enabled": true,
+                "count": 4,
+                "dx": 0,
+                "dy": 0,
+                "angle": 90,
+                "amount": 100,
+                "frequency": 8,
+                "phase": 0,
+                "orient": true,
+                "reverse": false,
+                "guide": "nnci6g3hk2pmx2awyck"
+              },
+              {
+                "kind": "trail",
+                "enabled": true,
+                "count": 8,
+                "dx": 0,
+                "dy": 0,
+                "angle": 0,
+                "amount": 60,
+                "frequency": 8,
+                "phase": 0,
+                "life": 0.6
+              }
+            ]
+          }
+        }
+      ],
+      "hidden": false,
+      "locked": false,
+      "pivot": {
+        "x": 400,
+        "y": 300
+      },
+      "stretchX": 0.32,
+      "stretchY": 0.42,
+      "mods81": [
+        {
+          "kind": "followPath",
+          "enabled": true,
+          "count": 4,
+          "dx": 0,
+          "dy": 0,
+          "angle": 90,
+          "amount": 0,
+          "frequency": 8,
+          "phase": 0,
+          "orient": true,
+          "reverse": false,
+          "guide": "nnci6g3hk2pmx2awyck"
+        },
+        {
+          "kind": "trail",
+          "enabled": true,
+          "count": 8,
+          "dx": 0,
+          "dy": 0,
+          "angle": 0,
+          "amount": 60,
+          "frequency": 8,
+          "phase": 0,
+          "life": 0.6
+        }
+      ]
+    }
+  ],
+  "duration": 8,
+  "references": [],
+  "referenceIndex": 0,
+  "referenceOpacity": 45,
+  "referenceVisible": true,
+  "canvasW": 800,
+  "canvasH": 600,
+  "infinite": false,
+  "canvasX438": 0,
+  "canvasY438": 0,
+  "canvasColor438": "#ffffff",
+  "canvasAlpha438": 1,
+  "canvasClip438": false,
+  "celFrames": [],
+  "fps": 30,
+  "media69": []
+}

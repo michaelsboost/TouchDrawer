@@ -1,0 +1,16 @@
+{
+  "name": "touchdrawer",
+  "version": "2.0.0",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "check": "node --check src/script.js && node --check src/player.js && node --check sw.js && node --check dist/script.min.js && node --check dist/player.min.js",
+    "build": "bash build.sh",
+    "serve": "http-server -c-1 -p 8081"
+  },
+  "devDependencies": {
+    "acorn": "8.15.0",
+    "postcss": "8.5.6",
+    "http-server": "^14.1.1"
+  }
+}

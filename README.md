@@ -1,100 +1,104 @@
-TouchDrawer
-===================
+# 🎨 TouchDrawer
 
-Just a free and open source vector drawing tool for mobile. Try it today at [michaelsboost.com/TouchDrawer](https://michaelsboost.github.io/TouchDrawer)
+**Draw. Animate. Create. Anywhere.**
 
-![](https://raw.githubusercontent.com/michaelsboost/TouchDrawer/gh-pages/screenshot.png)
+A powerful, mobile-first vector graphics and animation studio featuring advanced drawing tools, Bézier path editing, layer management, keyframe animation, frame-by-frame animation, motion graphics, and multiple export formats. Create illustrations and animations on any device, completely free and open-source.
 
-Version
--------------
+![TouchDrawer promotional banner](imgs/promo.png)
 
-1.000-release
+[![Launch TouchDrawer](https://img.shields.io/badge/🚀_Launch-TouchDrawer-16a34a?style=for-the-badge)](https://michaelsboost.com/TouchDrawer/)
+[![Version](https://img.shields.io/badge/version-2.0.0-ff2b75?style=for-the-badge)](https://github.com/michaelsboost/TouchDrawer)
+[![MIT License](https://img.shields.io/badge/license-MIT-blue?style=for-the-badge)](LICENSE.md)
+[![Stars](https://img.shields.io/github/stars/michaelsboost/TouchDrawer?style=for-the-badge)](https://github.com/michaelsboost/TouchDrawer/stargazers)
+[![Issues](https://img.shields.io/github/issues/michaelsboost/TouchDrawer?style=for-the-badge)](https://github.com/michaelsboost/TouchDrawer/issues)
 
-Shortcut Keys
--------------
+**[🎨 Start creating](https://michaelsboost.com/TouchDrawer/) · [💻 View source](https://github.com/michaelsboost/TouchDrawer) · [💚 Donate](https://michaelsboost.com/donate)**
 
-  1. (Ctrl+Shift+Z) Redo (Cmd+Shift+Z)  
-  2. (Ctrl+Z) Undo (Cmd+Z)  
-  3. (Ctrl+A) Select All (Cmd+A)  
-  4. (Ctrl+G) Group (Cmd+G)  
-  5. (Ctrl+Shift+G) Ungroup (Cmd+Shift+G)  
-  6. (Ctrl+X) Cut (Cmd+X)  
-  7. (Ctrl+C) Copy (Cmd+C)  
-  8. (Ctrl+V) Paste (Cmd+V)  
-  9. (Ctrl+S) Save (Cmd+S)  
-  10. (Ctrl+E) Export Image Sequence  
-  11. (Ctrl+N) New Project (Cmd+N) and even (Alt+N)  
-  12. (DEL) - Delete selected object
-  13. (Alt++) - Add frame
-  14. (Alt+-) - Delete last frame
-  15. (Alt+X) - Clear canvas
-  16. (Spacebar) - Start/Stop Animation
-  17. (1) - Toggle Zoom/Pan
-  18. (2) - Toggle Color Picker
-  19. (3) - Toggle Eyedropper
-  20. (4) - Toggle Select
-  21. (5) - Toggle Pencil
-  22. (6) - Toggle Brush
-  23. (7) - Toggle Eraser
-  24. (8) - Toggle Lasso
-  25. (9) - Toggle LassoErase
-  26. (Shift+1) - Toggle Rect
-  27. (Shift+2) - Toggle Ellipse
-  28. (Shift+3) - Toggle Line
-  29. (Shift+4) - Toggle Triangle
-  30. (Shift+5) - Toggle Splatter
-  31. (Shift+6) - Toggle Spray
-  32. (Shift+7) - Toggle Fill
-  33. (Shift+8) - Toggle Filters
-  34. (0) - Apply Fill As Canvas Background Color
-  35. (I) - Open Application Info
+---
 
-To Do:
--------------
- * Allow user to change layers (roughLayer being in the back, paintLayer above that then, highlightsLayer and lastly inkLayer)  
- * Filters for selected objects  
- * Within select tool add a subtool to edit Paths (Bezier Curves), Polygons, Lines and Polylines  
+## ✨ What can you do?
 
-License
--------------
+- ✏️ **Draw** with freehand tools, shapes, text and editable Bézier paths.
+- 🎨 **Design** with fills, strokes, gradients, layers, groups, Boolean operations and visual effects.
+- 🖼️ **Import and trace** artwork, converting bitmap images into editable vector paths.
+- 🎬 **Animate** with keyframes, easing, repeat controls, frame-by-frame drawing and onion skinning.
+- ✨ **Create motion graphics** with particles, motion trails, path reveal, Follow Path and procedural modifiers.
+- 🎵 **Work with audio** using a multitrack timeline, clip trimming, splitting and microphone recording.
+- 📦 **Export** SVG, PNG, PDF, PNG sequences, GIF, MP4, WebM and web animations.
+- 📱 **Create anywhere** with a responsive, touch-friendly browser workspace.
 
-MIT
+## 📚 Documentation
 
-Tech
--------------
+| Guide | What you'll learn |
+| --- | --- |
+| [User guide](docs/USER-GUIDE.md) | Drawing, editing, layers, effects and animation |
+| [Audio timeline](docs/AUDIO-TIMELINE.md) | Audio clips, recording, trimming and synchronization |
+| [Export guide](docs/EXPORTS.md) | Export formats, animation engines and compatibility |
+| [Editable demos](json/README.md) | Example projects to open, explore and modify |
+| [Architecture](docs/ARCHITECTURE.md) | Application state, rendering and engine internals |
+| [Development guide](docs/DEVELOPMENT.md) | Source organization, builds and testing |
 
-TouchDrawer uses a number of open source projects to work properly:
+Export availability depends on browser capabilities and project complexity. Video export currently does not include timeline audio; native web animation supports timeline audio. See the export guide for details.
 
-* [Normalize](https://github.com/necolas/normalize.css) - CSS reset library
-* [jQuery](http://jquery.com/) - duh
-* [Pickr](https://simonwep.github.io/pickr/) - The color picker
-* [AlertifyJS](http://alertifyjs.com/) - For the awesome and stylish notification logs
-* [SweetAlert](https://sweetalert.js.org/guides/) - For the awesome and stylish alert dialogs
-* [panzoom](https://github.com/anvaka/panzoom/) - Used to pan and zoom the canvas
-* [SVGAnimFrames](https://michaelsboost.com/SVGAnimFrames/) - Used to render your animation
-* [JSZip](https://stuk.github.io/jszip/) - package zip files in javascript
-* [Gifshot](https://github.com/yahoo/gifshot) - Used to make the gif animation
-* [FabricJS](http://fabricjs.com/) - The technology that makes the drawing possible
+## 🛠️ Run or build it yourself
 
-Development
--------------
+With Node.js and npm installed, run from the repository directory:
 
-Want to contribute? Great!  
+```bash
+npm install
+npm run serve
+```
 
-You can submit a pull request or simply share the project :)  
+Open `http://localhost:8081/` in your browser. The checked-in production build is ready to use without rebuilding.
 
-*As of March 11th, 2022 TouchDrawer is no longer an active project. All updates as of that date and on are solely contributor based implementations.*
+After editing the source, regenerate the production files:
 
-Of course TouchDrawer is free and open source, so you can always fork the project and have fun :)  
+```bash
+npm run build
+npm run check
+```
 
-[![ko-fi](https://az743702.vo.msecnd.net/cdn/kofi2.png?v=0)](https://ko-fi.com/michaelsboost)  
+### 📱 Termux (Android)
 
-If TouchDrawer was at all helpful for you. You can show your appreciation a few ways...  
+```bash
+pkg install nodejs-lts git
+npm install
+bash build.sh
+npm run serve
+```
 
-1) Check out my Graphic Design Course: https://michaelsboost.com/graphicdesign  
-2) Registering on my store as a customer: https://michaelsboost.com/store  
-3) Buying me a coffee! http://ko-fi.com/michaelsboost  
-4) Purchasing one of my t-shirts: https://michaelsboost.com/gear  
-5) Purchasing any of my art: https://deviantart.com/michaelsboost/prints  
-6) Donating via PayPal: https://michaelsboost.com/donate  
-7) Donating via SquareCash: https://cash.me/$michaelsboost  
+### 💻 KodeWeave
+
+Import [touchdrawer-kodeWeave.json](touchdrawer-kodeWeave.json) to edit the self-contained application.
+
+## 📂 Project structure
+
+| Path | Purpose |
+| --- | --- |
+| `index.html` | Live application entry point |
+| `src/` | Readable application source |
+| `dist/` | Optimized production assets |
+| `docs/` | User and developer documentation |
+| `json/` | Individual editable demo projects |
+| `imgs/` and `svgs/` | Application artwork and assets |
+| `build.sh` | Reproducible build script |
+
+The repository is both the application and its development environment. GitHub Pages serves the repository root directly.
+
+## 🤝 Contribute
+
+Feedback, bug reports and contributions are welcome. When reporting a bug, include your browser, device, steps to reproduce and an example project if possible.
+
+**[🐛 Report an issue](https://github.com/michaelsboost/TouchDrawer/issues) · [⭐ Star the repo](https://github.com/michaelsboost/TouchDrawer/stargazers)**
+
+## 📄 License
+
+TouchDrawer is free and open-source under the [MIT License](LICENSE.md).
+
+## 👋 Creator
+
+Created by **Michael Schwartz** · [michaelsboost.com](https://michaelsboost.com)
+
+---
+
+**🎨 TouchDrawer — Draw. Animate. Create. Anywhere.**

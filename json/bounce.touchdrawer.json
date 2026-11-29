@@ -1,0 +1,275 @@
+{
+  "items": [
+    {
+      "id": "b3yos286snemwzikjoo",
+      "name": "Lemon background",
+      "type": "rect",
+      "attrs": {
+        "x": 0,
+        "y": 0,
+        "width": 600,
+        "height": 600,
+        "fill": "#fff5a9"
+      },
+      "children": [],
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "scale": 1,
+      "opacity": 1,
+      "keys": [],
+      "hidden": false,
+      "locked": false
+    },
+    {
+      "id": "5rw9wtchr7mwzikjoo",
+      "name": "Shadow",
+      "type": "ellipse",
+      "attrs": {
+        "cx": 0,
+        "cy": 0,
+        "rx": 80,
+        "ry": 9,
+        "fill": "#cfc584"
+      },
+      "children": [],
+      "x": -66.2039821308052,
+      "y": 573.788308757438,
+      "rotation": 0,
+      "scale": 1,
+      "opacity": 0.25,
+      "keys": [
+        {
+          "t": 0.45,
+          "x": -66.2039821308052,
+          "y": 573.788308757438,
+          "scale": 1,
+          "stretchX": 0.55,
+          "stretchY": 1,
+          "rotation": 0,
+          "opacity": 0.25,
+          "ease": "linear"
+        },
+        {
+          "t": 0.63,
+          "x": 296.4688081542332,
+          "y": 562.4020644120587,
+          "scale": 1,
+          "stretchX": 2.3069366815193506,
+          "stretchY": 1.2668945093089992,
+          "rotation": 0,
+          "opacity": 0.65,
+          "ease": "linear"
+        },
+        {
+          "t": 0.72,
+          "x": 426,
+          "y": 560,
+          "scale": 1,
+          "stretchX": 0.8,
+          "stretchY": 1,
+          "rotation": 0,
+          "opacity": 0.4,
+          "ease": "linear"
+        },
+        {
+          "t": 0.93,
+          "x": 750,
+          "y": 560,
+          "scale": 1,
+          "stretchX": 0.4,
+          "stretchY": 1,
+          "rotation": 0,
+          "opacity": 0.15,
+          "ease": "linear"
+        }
+      ],
+      "hidden": false,
+      "locked": false,
+      "t": 0,
+      "stretchX": 0.55,
+      "stretchY": 1,
+      "ease": "linear"
+    },
+    {
+      "id": "2t2ea6xk4vmwzikjoo",
+      "name": "Pink basketball",
+      "type": "g",
+      "attrs": {},
+      "children": [
+        {
+          "id": "24cc3qooar6mwzikjoo",
+          "name": "Ball outline",
+          "type": "ellipse",
+          "attrs": {
+            "cx": 0,
+            "cy": 0,
+            "rx": 100,
+            "ry": 100,
+            "fill": "#ed087e"
+          },
+          "children": [],
+          "x": 0,
+          "y": 0,
+          "rotation": 0,
+          "scale": 1,
+          "opacity": 1,
+          "keys": [],
+          "hidden": false,
+          "locked": false
+        },
+        {
+          "id": "rvlpvg91p4omwzikjoo",
+          "name": "Ball leather",
+          "type": "ellipse",
+          "attrs": {
+            "cx": 0,
+            "cy": 0,
+            "rx": 89,
+            "ry": 89,
+            "fill": "#eb509e"
+          },
+          "children": [],
+          "x": 0,
+          "y": 0,
+          "rotation": 0,
+          "scale": 1,
+          "opacity": 1,
+          "keys": [],
+          "hidden": false,
+          "locked": false
+        },
+        {
+          "id": "9vj31fu0jrmwzikjoo",
+          "name": "Highlight",
+          "type": "path",
+          "attrs": {
+            "d": "M-80 -20 Q-65 -85 0 -87 Q-45 -62 -80 -20Z",
+            "fill": "#f27db6",
+            "stroke": "none",
+            "stroke-width": 1,
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round",
+            "fill-rule": "evenodd"
+          },
+          "children": [],
+          "x": 0,
+          "y": 0,
+          "rotation": 0,
+          "scale": 1,
+          "opacity": 1,
+          "keys": [],
+          "hidden": false,
+          "locked": false
+        },
+        {
+          "id": "lx4vhoyjc9mwzikjoo",
+          "name": "Seams",
+          "type": "path",
+          "attrs": {
+            "d": "M-89 0 H89 M0 -89 Q45 0 0 89 M-65 -60 Q-10 -15 -65 60 M65 -60 Q10 15 65 60",
+            "fill": "none",
+            "stroke": "#ed087e",
+            "stroke-width": 11,
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round",
+            "fill-rule": "evenodd"
+          },
+          "children": [],
+          "x": -0.24252992582725597,
+          "y": -1.0624022088233005,
+          "rotation": 0,
+          "scale": 1,
+          "opacity": 1,
+          "keys": [
+            {
+              "t": 0.63,
+              "ease": "ease-in-out",
+              "x": -0.24252992582725597,
+              "y": -1.0624022088233005,
+              "rotation": 0,
+              "scale": 1,
+              "opacity": 1,
+              "d": "M-89 0 H89 M0 -89 Q45 0 0 89 M-65 -60 Q-10 -15 -65 60 M65 -60 Q10 15 65 60"
+            }
+          ],
+          "hidden": false,
+          "locked": false
+        }
+      ],
+      "x": -122.32036496859673,
+      "y": -13.96077866893711,
+      "rotation": -28.562599847935967,
+      "scale": 1,
+      "opacity": 1,
+      "keys": [
+        {
+          "t": 0.45,
+          "x": -122.32036496859673,
+          "y": -13.96077866893711,
+          "scale": 1,
+          "stretchX": 0.6255181561531427,
+          "stretchY": 1.5922799205786027,
+          "rotation": -28.562599847935967,
+          "opacity": 1,
+          "ease": "linear"
+        },
+        {
+          "t": 0.63,
+          "x": 297,
+          "y": 504.25271536345224,
+          "scale": 1,
+          "stretchX": 1.7956041732011552,
+          "stretchY": 0.5574725292687662,
+          "rotation": 0,
+          "opacity": 1,
+          "ease": "linear"
+        },
+        {
+          "t": 0.72,
+          "x": 426,
+          "y": 405,
+          "scale": 1,
+          "stretchX": 1,
+          "stretchY": 1,
+          "rotation": 0,
+          "opacity": 1,
+          "ease": "linear"
+        },
+        {
+          "t": 0.93,
+          "x": 750,
+          "y": 160,
+          "scale": 1,
+          "stretchX": 0.9,
+          "stretchY": 1.11,
+          "rotation": 0,
+          "opacity": 1,
+          "ease": "linear"
+        }
+      ],
+      "hidden": false,
+      "locked": false,
+      "t": 0,
+      "stretchX": 0.6255181561531427,
+      "stretchY": 1.5922799205786027,
+      "ease": "linear"
+    }
+  ],
+  "duration": 0.93,
+  "references": [],
+  "referenceIndex": 0,
+  "referenceOpacity": 45,
+  "referenceVisible": true,
+  "canvasW": 600,
+  "canvasH": 600,
+  "infinite": false,
+  "canvasX438": 0,
+  "canvasY438": 0,
+  "canvasColor438": "#ffffff",
+  "canvasAlpha438": 1,
+  "canvasClip438": false,
+  "celFrames": [],
+  "fps": 100,
+  "media69": []
+}
