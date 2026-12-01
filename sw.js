@@ -1,4 +1,4 @@
-const CACHE = 'touchdrawer-2.0.0-243d16348f37';
+const CACHE = 'touchdrawer-2.0.0-a8744c05b1bc';
 const CORE = ['./index.html', './dist/style.min.css', './dist/script.min.js', './manifest.json', './imgs/logo.svg', './imgs/logo-192x192.png', './imgs/logo-512x512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE))));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('touchdrawer-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));

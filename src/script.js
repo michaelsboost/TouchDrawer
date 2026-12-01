@@ -2083,7 +2083,7 @@ drawer = function () {
             d.o.y = (d.parentAnchor || d.c).y - (sx * d.local.x * Math.sin(r) + sy * d.local.y * Math.cos(r));
             this.render();
         },
-        booleanReady() { return this.selected.length === 2 && this.items.filter(o => this.selected.includes(o.id)).every(o => !o.locked && !o.hidden && ['circle', 'ellipse', 'rect', 'polygon', 'path'].includes(o.type) && !o.keys.length); },
+        booleanReady() { return this.selected.length >= 2 && this.items.filter(o => this.selected.includes(o.id)).every(o => !o.locked && !o.hidden && ['circle', 'ellipse', 'rect', 'polygon', 'path'].includes(o.type) && !o.keys.length); },
         booleanOp(op) {
             if (!this.booleanReady())
                 return;
@@ -2096,7 +2096,7 @@ drawer = function () {
                     let m = svg.getScreenCTM().inverse().multiply(n.getScreenCTM()), len = n.getTotalLength(), count = Math.max(24, Math.min(400, Math.ceil(len / 2)));
                     return Array.from({ length: count }, (_, i) => { let p = n.getPointAtLength(len * i / count); return new DOMPoint(p.x, p.y).matrixTransform(m); });
                 });
-                let d = tdBoolean(polys[0], polys[1], op);
+                let d = tdBoolean(polys, op);
                 this.commit();
                 let first = objs[0], attrs = { ...first.attrs, d, 'fill-rule': 'evenodd' };
                 for (let k of ['transform', 'x', 'y', 'width', 'height', 'rx', 'ry', 'r', 'cx', 'cy', 'points'])
@@ -2120,7 +2120,7 @@ drawer = function () {
         },
     });
 };
-function tdBoolean(A, B, op) {
+function tdBoolean(polys, op) {
     const cross = (a, b) => a.x * b.y - a.y * b.x, sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y }), lerp = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }), inside = (p, P) => {
         let v = false;
         for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
@@ -2129,12 +2129,12 @@ function tdBoolean(A, B, op) {
                 v = !v;
         }
         return v;
-    }, test = (a, b) => op === 'Union' ? a || b : op === 'Intersection' ? a && b : op === 'Difference' ? a && !b : a !== b;
+    }, test = p => { const hits = polys.map(P => inside(p, P)); return op === 'Union' ? hits.some(Boolean) : op === 'Intersection' ? hits.every(Boolean) : op === 'Difference' ? hits[0] && !hits.slice(1).some(Boolean) : hits.filter(Boolean).length % 2 === 1; };
     let edges = [];
-    for (let [P, Q] of [[A, B], [B, A]])
+    for (let P of polys)
         for (let i = 0; i < P.length; i++) {
             let a = P[i], b = P[(i + 1) % P.length], r = sub(b, a), ts = [0, 1];
-            for (let j = 0; j < Q.length; j++) {
+            for (let Q of polys) { if (Q === P) continue; for (let j = 0; j < Q.length; j++) {
                 let c = Q[j], d = Q[(j + 1) % Q.length], s = sub(d, c), den = cross(r, s), q = sub(c, a);
                 if (Math.abs(den) > 1e-10) {
                     let t = cross(q, s) / den, u = cross(q, r) / den;
@@ -2151,12 +2151,13 @@ function tdBoolean(A, B, op) {
                         }
                 }
             }
+            }
             ts.sort((a, b) => a - b);
             for (let j = 1; j < ts.length; j++) {
                 let u = lerp(a, b, ts[j - 1]), v = lerp(a, b, ts[j]), w = sub(v, u), l = Math.hypot(w.x, w.y);
                 if (l < 1e-7)
                     continue;
-                let m = lerp(u, v, .5), e = Math.min(.0001, l / 100), p = { x: m.x - w.y / l * e, y: m.y + w.x / l * e }, q = { x: m.x + w.y / l * e, y: m.y - w.x / l * e }, left = test(inside(p, A), inside(p, B)), right = test(inside(q, A), inside(q, B));
+                let m = lerp(u, v, .5), e = Math.min(.0001, l / 100), p = { x: m.x - w.y / l * e, y: m.y + w.x / l * e }, q = { x: m.x + w.y / l * e, y: m.y - w.x / l * e }, left = test(p), right = test(q);
                 if (left !== right)
                     edges.push(left ? [u, v] : [v, u]);
             }
@@ -8509,7 +8510,7 @@ function arrange54(a, axis, mode) {
     }
     setInterval(decorate, 250);
 })();
-/* 0.3.91 live two-operand compositing */
+/* 0.3.91 live multi-operand compositing */
 (function () {
     function install() {
         const a = window.touchDrawer;
@@ -8519,10 +8520,10 @@ function arrange54(a, axis, mode) {
         const ops = ['Union', 'Subtract', 'Intersect', 'Exclude'];
         function pair() {
             let os = a.editableSelection();
-            if (os.length !== 2 || os.some(o => !['rect', 'ellipse', 'circle', 'path', 'polygon'].includes(o.type)))
+            if (os.length < 2 || os.some(o => !['rect', 'ellipse', 'circle', 'path', 'polygon'].includes(o.type)))
                 return null;
             let fs = os.map(o => a.locate(o.id));
-            if (fs[0].arr !== fs[1].arr)
+            if (fs.some(f => !f || f.arr !== fs[0].arr))
                 return null;
             return fs.sort((x, y) => x.arr.indexOf(x.o) - y.arr.indexOf(y.o));
         }
@@ -8534,7 +8535,7 @@ function arrange54(a, axis, mode) {
             let arr = fs[0].arr, os = fs.map(f => f.o), i = arr.indexOf(os[0]), g = a.make('g', {}, os);
             g.name = op;
             g.boolean391 = op;
-            arr.splice(arr.indexOf(os[1]), 1);
+            for (const o of os.slice(1).reverse()) arr.splice(arr.indexOf(o), 1);
             arr.splice(i, 1, g);
             a.selected = [g.id];
             if (a.expanded)
@@ -8543,7 +8544,7 @@ function arrange54(a, axis, mode) {
         }
         a.element = function (o, t) {
             let g = old.call(this, o, t);
-            if (!o.boolean391 || o.children.length !== 2)
+            if (!o.boolean391 || o.children.length < 2)
                 return g;
             let ns = o.children.map(c => Array.from(g.children).find(n => n.getAttribute('data-id') === c.id));
             if (ns.some(n => !n))
@@ -8553,19 +8554,34 @@ function arrange54(a, axis, mode) {
             let op = o.boolean391;
             if (op === 'Union')
                 return g;
-            function mask(n, invert, suffix) {
-                let m = a.node('mask', { id: id + suffix, maskUnits: 'userSpaceOnUse', maskContentUnits: 'userSpaceOnUse', 'mask-type': 'luminance', x: -100000, y: -100000, width: 200000, height: 200000 });
-                if (invert)
-                    m.append(a.node('rect', { x: -100000, y: -100000, width: 200000, height: 200000, fill: 'white' }));
-                m.append(silhouette(n, invert ? 'black' : 'white'));
-                defs.append(m);
-                return 'url(#' + id + suffix + ')';
+            // Snapshot operands before applying masks, so masks never reference each other accidentally.
+            const shapes = ns.map(n => silhouette(n, 'white'));
+            function mask(suffix, content, background = false) {
+                const m = a.node('mask', { id: id + suffix, maskUnits: 'userSpaceOnUse', maskContentUnits: 'userSpaceOnUse', 'mask-type': 'luminance', x: -100000, y: -100000, width: 200000, height: 200000 });
+                if (background) m.append(a.node('rect', { x: -100000, y: -100000, width: 200000, height: 200000, fill: 'white' }));
+                m.append(...content); defs.append(m); return 'url(#' + id + suffix + ')';
             }
-            ns[0].setAttribute('mask', mask(ns[1], op !== 'Intersect', 'a'));
-            if (op === 'Exclude')
-                ns[1].setAttribute('mask', mask(ns[0], true, 'b'));
-            else
-                ns[1].setAttribute('display', 'none');
+            function wrapped(n, url) { const w = a.node('g', { mask: url }); w.append(n); return w; }
+            function black(n) { return silhouette(n, 'black'); }
+            if (op === 'Subtract') {
+                ns[0].setAttribute('mask', mask('-subtract', shapes.slice(1).map(black), true));
+            } else if (op === 'Intersect') {
+                let content = shapes[1].cloneNode(true);
+                for (let i = 2; i < shapes.length; i++) content = wrapped(content, mask('-intersect-' + i, [shapes[i].cloneNode(true)]));
+                ns[0].setAttribute('mask', mask('-intersection', [content]));
+            } else if (op === 'Exclude') {
+                // Build odd parity using (previous minus next) union (next minus previous).
+                let parity = mask('-parity-0', [shapes[0].cloneNode(true)]);
+                for (let i = 1; i < shapes.length; i++) {
+                    const notNext = mask('-not-next-' + i, [black(shapes[i])], true);
+                    const previousBlack = wrapped(a.node('rect', { x: -100000, y: -100000, width: 200000, height: 200000, fill: 'black' }), parity);
+                    const notPrevious = mask('-not-prev-' + i, [previousBlack], true);
+                    const previousWhite = wrapped(a.node('rect', { x: -100000, y: -100000, width: 200000, height: 200000, fill: 'white' }), parity);
+                    parity = mask('-parity-' + i, [wrapped(previousWhite, notNext), wrapped(shapes[i].cloneNode(true), notPrevious)]);
+                }
+                ns.forEach(n => n.setAttribute('mask', parity));
+            }
+            if (op !== 'Exclude') ns.slice(1).forEach(n => n.setAttribute('display', 'none'));
             g.append(defs);
             return g;
         };
@@ -10908,21 +10924,20 @@ catch (e) {
         scope.setup(new scope.Size(1, 1));
         let result, paint;
         try {
+            function combine(obj) {
+                const method = ({ Union: 'unite', Subtract: 'subtract', Intersect: 'intersect', Exclude: 'exclude' })[obj.boolean391];
+                if (!method || obj.children.length < 2) throw Error('Invalid Boolean operation');
+                const operands = obj.children.map(walk);
+                return operands.slice(1).reduce((l, r) => { const q = l[method](r, { insert: false }); l.remove(); r.remove(); return q; }, operands[0]);
+            }
             function walk(obj) { const g = root.querySelector(`[data-id="${obj.id}"]`); if (!g)
                 throw Error('Missing Boolean operand'); if (obj.boolean391) {
-                const [l, r] = obj.children.map(walk), method = ({ Union: 'unite', Subtract: 'subtract', Intersect: 'intersect', Exclude: 'exclude' })[obj.boolean391];
-                if (!method)
-                    throw Error('Unknown Boolean operation');
-                const q = l[method](r, { insert: false });
-                l.remove();
-                r.remove();
-                return q;
+                return combine(obj);
             } const n = Array.from(g.children).find(n => ['path', 'rect', 'circle', 'ellipse', 'polygon'].includes(n.localName)); if (!n)
                 throw Error('Unsupported Boolean operand'); if (!paint)
                 paint = n; const d = shapeData(n); if (!d)
                 throw Error('Empty operand'); const p = new scope.CompoundPath({ pathData: d, insert: false }); p.fillRule = n.getAttribute('fill-rule') || 'nonzero'; const m = inv.multiply(n.getScreenCTM()); p.transform(new scope.Matrix(m.a, m.b, m.c, m.d, m.e, m.f)); return p; }
-            const [l, r] = o.children.map(walk), method = ({ Union: 'unite', Subtract: 'subtract', Intersect: 'intersect', Exclude: 'exclude' })[o.boolean391];
-            result = l[method](r, { insert: false });
+            result = combine(o);
             const d = result.pathData;
             if (!d || !tdSegments(d))
                 throw Error('Empty or unsupported Boolean result; original preserved');
