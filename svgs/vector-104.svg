@@ -1,1 +1,1 @@
-<svg aria-hidden="true" viewBox="0 0 24 24"><rect fill="none" height="16" opacity=".5" rx="1" stroke="currentColor" width="16" x="4" y="4"></rect><circle cx="12" cy="4" fill="currentColor" r="3"></circle></svg>
+<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 13a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-2 2M14 11a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l2-2"></path><path x-show="!canvasRatio438" d="M3 3l18 18"></path></svg>

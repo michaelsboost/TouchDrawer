@@ -1,16 +1,25 @@
 {
   "name": "touchdrawer",
-  "version": "2.0.0",
-  "private": true,
-  "license": "MIT",
+  "version": "2.1",
+  "type": "module",
   "scripts": {
-    "check": "node --check src/script.js && node --check src/player.js && node --check sw.js && node --check dist/script.min.js && node --check dist/player.min.js",
-    "build": "bash build.sh",
+    "build:css": "postcss src/bundle.css -o dist/bundle.css",
+    "build:js": "rollup -c",
+    "build": "npm run build:css && npm run build:js",
     "serve": "http-server -c-1 -p 8081"
   },
   "devDependencies": {
-    "acorn": "8.15.0",
-    "postcss": "8.5.6",
-    "http-server": "^14.1.1"
+    "autoprefixer": "^10.4.19",
+    "postcss": "^8.4.38",
+    "postcss-cli": "^11.0.1",
+    "postcss-import": "^16.1.0",
+    "cssnano": "^7.0.2",
+    "rollup": "^2.79.1",
+    "rollup-plugin-terser": "^7.0.2",
+    "terser": "^5.10.0",
+    "http-server": "^14.1.1",
+    "postcss": "^8.4.6",
+    "autoprefixer": "^10.4.2",
+    "cssnano": "^5.0.12"
   }
 }

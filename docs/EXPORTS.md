@@ -31,7 +31,7 @@ Preserve whitespace inside SVG text, path data, CSS values and embedded JSON. Ge
 SVG, PNG, PNG sequence, GIF, MP4 and WebM open an artwork preview before export. Motion previews are sampled SVG artwork, not encoded media or audio. PDF uses print preview.
 
 ### Current-frame and rendered exports
-SVG and PNG capture the playhead position when the dialog opens. Animated SVG is available under Web Animation. Raster animation formats sample the same static SVG renderer as native web playback. Browser video codec support and resource limits still apply. Video audio is not implemented in this encoder.
+SVG and PNG capture the playhead position when the dialog opens. Animated SVG is available under Web Animation. Raster animation formats sample the same static SVG renderer as native web playback. Browser video codec support and resource limits still apply. MP4 and WebM use timestamp-based WebCodecs encoding and can include eligible embedded video source audio. Standalone timeline audio is not included by this video encoder.
 
 Raster exports retain a Save file again link for browsers that block automatic downloads. GIF uses bounded LZW compression. Web preview remains in the scroll flow on short screens.
 
@@ -40,3 +40,18 @@ Animation export previews sample the same SVG renderer as native web playback, s
 Export settings preview displays sampled SVG frames directly in an isolated-from-Alpine DOM stage rather than updating image URLs.
 
 Native standalone HTML uses lossless GZIP compression when supported and beneficial. Compressed playback requires DecompressionStream. Large projects can still exceed device memory limits.
+
+## MP4 and WebM encoding
+
+Choose MP4 or WebM, set output dimensions, frame rate, bitrate and loop count, and enable Include source audio if needed. The encoder renders each composition frame at its intended timeline time, assigns explicit timestamps, and writes the encoded chunks to a media container. Encoding can take longer than the finished video duration; it does not require real-time playback.
+
+| Format | Video codec | Audio codec (when enabled) |
+| --- | --- | --- |
+| MP4 | H.264 (AVC) | AAC |
+| WebM | VP8 | Opus |
+
+A compatible secure browser must provide WebCodecs VideoEncoder and VideoFrame; audio additionally requires AudioEncoder, AudioData and Web Audio decoding/offline mixing. The container writers are loaded on demand from jsDelivr (mp4-muxer 5.2.2 or webm-muxer 5.1.4). Network access may be required. Offline encoding refers to timing, not guaranteed network-independent operation.
+
+Source audio is mixed from eligible visible, unmuted video objects with positive volume. Clip placement, trim, speed and volume are applied. The mix is stereo at 48 kHz and has a 15-minute output limit. Standalone audio timeline clips are not included in this pipeline. Native web animation remains a separate export path for supported timeline audio; do not assume it reproduces every video feature.
+
+If encoding fails, check codec support, source availability and network access. Try the other container or lower resolution/frame rate if resource limits are encountered. If source audio cannot be decoded, use a supported source or explicitly disable source audio. There is no automatic real-time recorder fallback in this pipeline. Inspect the saved file independently for duration, framing, audio and synchronization. Fullscreen preview is not an encoded-file validation.

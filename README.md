@@ -1,18 +1,19 @@
 # 🎨 TouchDrawer
 
-**Draw. Animate. Create. Anywhere.**
+**Open Source Creative Studio**
 
-A powerful, mobile-first vector graphics and animation studio featuring advanced drawing tools, Bézier path editing, layer management, keyframe animation, frame-by-frame animation, motion graphics, and multiple export formats. Create illustrations and animations on any device, completely free and open-source.
+Free, open-source software for vector drawing, graphic design, animation, motion graphics and video editing on mobile and desktop.
+
+TouchDrawer brings illustration, design, animation and multimedia production together in a mobile-first, browser-based workspace. Create everything from vector artwork and animated illustrations to motion graphics and video compositions.
 
 ![TouchDrawer promotional banner](imgs/promo.png)
 
 [![Launch TouchDrawer](https://img.shields.io/badge/🚀_Launch-TouchDrawer-16a34a?style=for-the-badge)](https://michaelsboost.com/TouchDrawer/)
-[![Version](https://img.shields.io/badge/version-2.0.0-ff2b75?style=for-the-badge)](https://github.com/michaelsboost/TouchDrawer)
+[![Version](https://img.shields.io/badge/version-2.1-ff2b75?style=for-the-badge)](https://github.com/michaelsboost/TouchDrawer)
 [![MIT License](https://img.shields.io/badge/license-MIT-blue?style=for-the-badge)](LICENSE.md)
 [![Stars](https://img.shields.io/github/stars/michaelsboost/TouchDrawer?style=for-the-badge)](https://github.com/michaelsboost/TouchDrawer/stargazers)
-[![Issues](https://img.shields.io/github/issues/michaelsboost/TouchDrawer?style=for-the-badge)](https://github.com/michaelsboost/TouchDrawer/issues)
-
-**[🎨 Start creating](https://michaelsboost.com/TouchDrawer/) · [💻 View source](https://github.com/michaelsboost/TouchDrawer) · [💚 Donate](https://michaelsboost.com/donate)**
+[![Issues](https://img.shields.io/github/issues/michaelsboost/TouchDrawer?style=for-the-badge)](https://github.com/michaelsboost/TouchDrawer/issues) 
+[![💚 Donate](https://img.shields.io/badge/💚_Donate-Support_Development-9333ea?style=for-the-badge)](https://michaelsboost.com/donate)
 
 ---
 
@@ -22,8 +23,11 @@ A powerful, mobile-first vector graphics and animation studio featuring advanced
 - 🎨 **Design** with fills, strokes, gradients, layers, groups, Boolean operations and visual effects.
 - 🖼️ **Import and trace** artwork, converting bitmap images into editable vector paths.
 - 🎬 **Animate** with keyframes, easing, repeat controls, frame-by-frame drawing and onion skinning.
-- ✨ **Create motion graphics** with particles, motion trails, path reveal, Follow Path and procedural modifiers.
+- ✨ **Create motion graphics** with particles, motion trails, path reveal, Follow Path, dynamic counters and procedural modifiers.
+- 🎥 **Edit video** with timeline-based clips, trimming, splitting, transformations, masks and source audio controls.
 - 🎵 **Work with audio** using a multitrack timeline, clip trimming, splitting and microphone recording.
+- 🖥️ **Preview fullscreen** with tap-to-play and pause, instant overlay controls and distraction-free playback for presentations or screen recording.
+- 🧩 **Explore editable demos** to learn animation, motion graphics, procedural effects and dynamic text.
 - 📦 **Export** SVG, PNG, PDF, PNG sequences, GIF, MP4, WebM and web animations.
 - 📱 **Create anywhere** with a responsive, touch-friendly browser workspace.
 
@@ -38,7 +42,11 @@ A powerful, mobile-first vector graphics and animation studio featuring advanced
 | [Architecture](docs/ARCHITECTURE.md) | Application state, rendering and engine internals |
 | [Development guide](docs/DEVELOPMENT.md) | Source organization, builds and testing |
 
-Export availability depends on browser capabilities and project complexity. Video export currently does not include timeline audio; native web animation supports timeline audio. See the export guide for details.
+### Video export and compatibility
+
+MP4 and WebM export use timestamp-based, offline frame encoding through WebCodecs rather than requiring the device to render and record in real time. Supported video clips can include their source audio, with trimming, playback speed, volume and mute settings respected. Native web animation also supports timeline audio.
+
+Export availability depends on browser and codec support, device memory and project complexity. Video export requires a compatible secure browser and access to the container-writing libraries. Source video audio export should not be confused with full multitrack audio export. See the export guide for additional information.
 
 ## 🛠️ Run or build it yourself
 
@@ -63,7 +71,7 @@ npm run check
 ```bash
 pkg install nodejs-lts git
 npm install
-bash build.sh
+bash build-termux.sh
 npm run serve
 ```
 
@@ -87,7 +95,14 @@ The repository is both the application and its development environment. GitHub P
 
 ## 🤝 Contribute
 
-Feedback, bug reports and contributions are welcome. When reporting a bug, include your browser, device, steps to reproduce and an example project if possible.
+Feedback, bug reports and contributions are welcome. Start with the [architecture guide](docs/ARCHITECTURE.md) and [development guide](docs/DEVELOPMENT.md) to understand the application and its build process.
+
+- Fork the repository and create a branch for your changes.
+- Keep source code readable and document non-obvious behavior.
+- Test changes on mobile and desktop where possible, including existing project compatibility.
+- Run the build and checks before submitting a pull request.
+
+When reporting a bug, include your browser, device, steps to reproduce and an example project if possible.
 
 **[🐛 Report an issue](https://github.com/michaelsboost/TouchDrawer/issues) · [⭐ Star the repo](https://github.com/michaelsboost/TouchDrawer/stargazers)**
 
@@ -101,4 +116,4 @@ Created by **Michael Schwartz** · [michaelsboost.com](https://michaelsboost.com
 
 ---
 
-**🎨 TouchDrawer — Draw. Animate. Create. Anywhere.**
+**🎨 TouchDrawer — Open Source Creative Studio**

@@ -1,42 +1,88 @@
-
+/**
+ * TouchDrawer 2.1 — contributor guide
+ * Author: Michael Schwartz. Preserve existing attribution and license notices.
+ * HTML: application shell and reactive controls. CSS: layout, theme and responsive UI.
+ * JavaScript: drawer() constructs editor state; later wrappers extend that state.
+ * Search for the named module comments to locate timeline, media, modifiers and export.
+ * Project objects retain source geometry; render-time modifiers evaluate at the playhead.
+ * Media is stored locally and portable projects may embed media data.
+ * Offline export uses timestamped frames and audio, with container writers loaded on demand.
+ * Fullscreen preview reuses the live editor SVG and playback clock.
+ * Historical module numbers are internal development identifiers, not the release version.
+ * Keep wrapper order, project schema and embedded demo assets intact when contributing.
+ * Test touch gestures, undo/redo, project round trips, playback and audio/video export.
+ */
+// TouchDrawer 3.7: timestamp-driven offline export. Pinned container writers.
+const td37MuxerCache = {};
+function td37Muxer(fmt) {
+    if (td37MuxerCache[fmt])
+        return td37MuxerCache[fmt];
+    const name = fmt === 'mp4' ? 'Mp4Muxer' : 'WebMMuxer';
+    if (window[name]?.Muxer)
+        return Promise.resolve(window[name]);
+    const url = fmt === 'mp4' ? 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.js' : 'https://cdn.jsdelivr.net/npm/webm-muxer@5.1.4/build/webm-muxer.js';
+    const promise = new Promise((resolve, reject) => { const script = document.createElement('script'); const fail = () => { clearTimeout(timer); script.remove(); reject(Error('Cannot load offline container writer. Check internet access and preview security settings.')); }; const timer = setTimeout(fail, 20000); script.onload = () => { clearTimeout(timer); window[name]?.Muxer ? resolve(window[name]) : fail(); }; script.onerror = fail; script.src = url; document.head.append(script); });
+    td37MuxerCache[fmt] = promise.catch(e => { delete td37MuxerCache[fmt]; throw e; });
+    return td37MuxerCache[fmt];
+}
+function clock28(t) { const cs = Math.max(0, Math.round(t * 100)); return Math.floor(cs / 6000) + ':' + String(Math.floor(cs / 100) % 60).padStart(2, '0') + '.' + String(cs % 100).padStart(2, '0'); }
 // Non-destructive keyframe repetition. Counts include the original cycle.
 function tdRepeatTime(t, config, keys) {
-    if (t == null || !config || config.mode === 'once' || !keys?.length) return t;
+    if (t == null || !config || config.mode === 'once' || !keys?.length)
+        return t;
     const a = config.start ?? Math.min(...keys.map(k => k.t)), b = config.end ?? Math.max(...keys.map(k => k.t));
     const span = b - a;
-    if (!(span > 0) || t <= b) return t;
+    if (!(span > 0) || t <= b)
+        return t;
     const elapsed = t - a, cycle = Math.floor(elapsed / span);
-    if (config.mode === 'count' && elapsed >= span * config.count) return b;
+    if (config.mode === 'count' && elapsed >= span * config.count)
+        return b;
     const phase = elapsed % span;
     return config.mode === 'pingpong' && cycle % 2 ? b - phase : a + phase;
 }
-/* TouchDrawer 2.0.0 — editor engine modules and application runtime. */
+/* TouchDrawer 2.1 — editor engine modules and application runtime. */
 const TDCore = Object.freeze({
     clone(value) { return JSON.parse(JSON.stringify(value)); },
-    locate(id, arr, parents = []) { for (const o of arr) {
-        if (o.id === id)
-            return { o, arr, parents };
-        const f = TDCore.locate(id, o.children || [], [...parents, o]);
-        if (f)
-            return f;
-    } },
+    locate(id, arr, parents = []) {
+        for (const o of arr) {
+            if (o.id === id)
+                return { o, arr, parents };
+            const f = TDCore.locate(id, o.children || [], [...parents, o]);
+            if (f)
+                return f;
+        }
+    },
     allObjects(arr) { return arr.flatMap(o => [o, ...TDCore.allObjects(o.children || [])]); },
     isLocked(o, items) { return !o || o.locked || !!TDCore.locate(o.id, items)?.parents.some(p => p.locked); },
     editableSelection(items, selected) { return selected.map(id => TDCore.locate(id, items)).filter(f => f && !TDCore.isLocked(f.o, items) && !f.parents.some(p => selected.includes(p.id))).map(f => f.o); }
 });
 const TDHistory = Object.freeze({
-    commit(a) { a.past.push(a.snapshot()); if (a.past.length > 60)
-        a.past.shift(); a.future = []; },
-    undo(a) { if (a.past.length) {
-        a.future.push(a.snapshot());
-        a.restore(a.past.pop());
-    } },
-    redo(a) { if (a.future.length) {
+    commit(a) {
         a.past.push(a.snapshot());
-        a.restore(a.future.pop());
-    } },
-    jump(a, i) { const states = [...a.past, a.snapshot(), ...a.future.slice().reverse()]; if (i < 0 || i >= states.length || i === a.past.length)
-        return; a.past = states.slice(0, i); a.future = states.slice(i + 1).reverse(); a.restore(states[i]); }
+        if (a.past.length > 60)
+            a.past.shift();
+        a.future = [];
+    },
+    undo(a) {
+        if (a.past.length) {
+            a.future.push(a.snapshot());
+            a.restore(a.past.pop());
+        }
+    },
+    redo(a) {
+        if (a.future.length) {
+            a.past.push(a.snapshot());
+            a.restore(a.future.pop());
+        }
+    },
+    jump(a, i) {
+        const states = [...a.past, a.snapshot(), ...a.future.slice().reverse()];
+        if (i < 0 || i >= states.length || i === a.past.length)
+            return;
+        a.past = states.slice(0, i);
+        a.future = states.slice(i + 1).reverse();
+        a.restore(states[i]);
+    }
 });
 const TDGeometry = (() => {
     function tdSegments(d) {
@@ -117,10 +163,12 @@ const TDAnimation = (() => {
             if (Array.isArray(l)) {
                 if (l.length !== r.length || l.some((v, i) => v?.kind !== r[i]?.kind)) {
                     // Modifier stack changes must not freeze unrelated animated modifiers.
-                    if (k !== 'mods81') return u < 1 ? l : r;
+                    if (k !== 'mods81')
+                        return u < 1 ? l : r;
                     const left = u < 1 ? l : r, other = u < 1 ? r : l, seen = new Map();
                     return left.map(v => {
-                        const n = seen.get(v.kind) || 0; seen.set(v.kind, n + 1);
+                        const n = seen.get(v.kind) || 0;
+                        seen.set(v.kind, n + 1);
                         const match = other.filter(x => x.kind === v.kind)[n];
                         return match ? (u < 1 ? tdMix429(v, match, u) : tdMix429(match, v, u)) : v;
                     });
@@ -167,8 +215,12 @@ const TDAnimation = (() => {
 const { tdMix429, tdEvaluate429 } = TDAnimation;
 const TDExport = (() => {
     function settings(width, height, fps, loops, duration, format) {
-        const dim = v => { v = Number(v); if (!Number.isFinite(v) || v <= 0)
-            throw Error('Invalid export dimensions'); return Math.max(2, Math.min(4096, Math.round(v / 2) * 2)); };
+        const dim = v => {
+            v = Number(v);
+            if (!Number.isFinite(v) || v <= 0)
+                throw Error('Invalid export dimensions');
+            return Math.max(2, Math.min(4096, Math.round(v / 2) * 2));
+        };
         const w = dim(width), h = dim(height);
         fps = Number(fps);
         loops = Number(loops);
@@ -224,22 +276,37 @@ const TDExport = (() => {
                     const q = (v, n) => Math.max(0, Math.min(n - 1, Math.round(v * (n - 1) / 255 + delta)));
                     c = offset + (q(rgba[i], nr) * ng + q(rgba[i + 1], ng)) * nb + q(rgba[i + 2], nb);
                 }
-                if (prefix < 0) { prefix = c; continue; }
+                if (prefix < 0) {
+                    prefix = c;
+                    continue;
+                }
                 const key = prefix * 256 + c;
-                if (dict.has(key)) { prefix = dict.get(key); continue; }
+                if (dict.has(key)) {
+                    prefix = dict.get(key);
+                    continue;
+                }
                 emit(prefix);
-                if (next < 510) dict.set(key, next++);
-                else { emit(256); dict.clear(); next = 258; }
+                if (next < 510)
+                    dict.set(key, next++);
+                else {
+                    emit(256);
+                    dict.clear();
+                    next = 258;
+                }
                 prefix = c;
             }
-            if (prefix >= 0) emit(prefix);
+            if (prefix >= 0)
+                emit(prefix);
             emit(257);
-            if (bits) data.push(acc & 255);
+            if (bits)
+                data.push(acc & 255);
             const arr = Uint8Array.from(data), blocks = new Uint8Array(arr.length + Math.ceil(arr.length / 255));
             let pos = 0;
             for (let i = 0; i < arr.length; i += 255) {
                 const block = arr.subarray(i, i + 255);
-                blocks[pos++] = block.length; blocks.set(block, pos); pos += block.length;
+                blocks[pos++] = block.length;
+                blocks.set(block, pos);
+                pos += block.length;
             }
             parts.push(blocks);
             byte(0);
@@ -252,28 +319,46 @@ const { tdGif42 } = TDExport;
 const tdPresets431 = { Sparks: [80, 160, 2, 0.8, 100, '#ffbf45', 'line'], Fire: [90, 65, 5, 0.8, -80, '#ff632b', 'circle'], Smoke: [45, 35, 10, 2, -30, '#9999aa', 'circle'], Magic: [65, 85, 4, 1.4, -20, '#bc8cff', 'star'], Confetti: [75, 120, 5, 2, 90, '#facc15', 'confetti'], Bubbles: [35, 45, 6, 2, -35, '#65c7ee', 'ring'], Snow: [50, 30, 3, 3, 15, '#dcecff', 'circle'], Dust: [55, 45, 3, 1.5, 5, '#c7a980', 'circle'], Stars: [45, 90, 5, 1.5, 0, '#ffe084', 'star'], Rain: [90, 160, 2, 1, 180, '#65aaff', 'line'], Embers: [60, 70, 2, 1.5, -45, '#ff542f', 'circle'], Custom: [50, 100, 4, 1, 0, '#aa82ff', 'square'] };
 function tdPreset431(m, name) { let [count, speed, size, life, gravity, color, shape] = tdPresets431[name]; Object.assign(m, { preset: name, count, speed, size, life, gravity, color, shape, spread: 360, angle: -90, wind: 0, amount: 100, source: 'Path tip', seed: 1, spin: 90, glow: 0 }); }
 function tdPoseMatrixFP(p) {
-    return new DOMMatrix().translate(+p.x||0,+p.y||0).rotate(+p.rotation||0).scale((p.scale??1)*(p.stretchX??1),(p.scale??1)*(p.stretchY??1));
+    return new DOMMatrix().translate(+p.x || 0, +p.y || 0).rotate(+p.rotation || 0).scale((p.scale ?? 1) * (p.stretchX ?? 1), (p.scale ?? 1) * (p.stretchY ?? 1));
 }
-function tdFollowFP(a,o,p,t,raw) {
-    const m=(p.mods81||[]).find(m=>m.kind==='followPath'&&m.enabled&&m.guide);
-    if(!m) return p;
-    const f=a.locate(m.guide), own=a.locate(o.id);
-    if(!f||f.o.type!=='path'||f.o.id===o.id||f.parents.some(q=>q.id===o.id)) return p;
-    const matrix=parents=>parents.reduce((mat,q)=>mat.multiply(tdPoseMatrixFP(raw(q,t))),new DOMMatrix());
-    const guide=raw(f.o,t), path=a.node('path',{d:guide.attrs.d||''});
-    const stage=a.node('svg',{}); stage.style.cssText='position:fixed;left:-10000px;top:0;width:1px;height:1px;visibility:hidden;pointer-events:none';
-    stage.append(path); document.body.append(stage);
+function tdFollowFP(a, o, p, t, raw) {
+    const m = (p.mods81 || []).find(m => m.kind === 'followPath' && m.enabled && m.guide);
+    if (!m)
+        return p;
+    const f = a.locate(m.guide), own = a.locate(o.id);
+    if (!f || f.o.type !== 'path' || f.o.id === o.id || f.parents.some(q => q.id === o.id))
+        return p;
+    const matrix = parents => parents.reduce((mat, q) => mat.multiply(tdPoseMatrixFP(raw(q, t))), new DOMMatrix());
+    const guide = raw(f.o, t), path = a.node('path', { d: guide.attrs.d || '' });
+    const stage = a.node('svg', {});
+    stage.style.cssText = 'position:fixed;left:-10000px;top:0;width:1px;height:1px;visibility:hidden;pointer-events:none';
+    stage.append(path);
+    document.body.append(stage);
     try {
-        const len=path.getTotalLength(); if(!len)return p;
-        const u=Math.max(0,Math.min(1,(m.amount??0)/100)), dist=(m.reverse?1-u:u)*len;
-        const gm=matrix(f.parents).multiply(tdPoseMatrixFP(guide)), inv=matrix(own?.parents||[]).inverse(), map=q=>new DOMPoint(q.x,q.y).matrixTransform(gm).matrixTransform(inv);
-        const pos=map(path.getPointAtLength(dist)), before=map(path.getPointAtLength(Math.max(0,dist-.1))), after=map(path.getPointAtLength(Math.min(len,dist+.1)));
-        const rotation=m.orient===false?p.rotation:Math.atan2(after.y-before.y,after.x-before.x)*180/Math.PI+(m.reverse?180:0)+(m.angle??90);
-        function shape(q,root=false){const v=raw(q,t), n=a.node(q.type==='g'?'g':q.type,q.type==='g'?{}:v.attrs);if(q.type==='g')for(const c of q.children||[])n.append(shape(c));if(q.type==='text')n.textContent=q.text||'';if(!root)n.setAttribute('transform',tdPoseMatrixFP(v).toString());return n;}
-        const geometry=shape(o,true);stage.append(geometry);const b=geometry.getBBox(), center=o.pivot||{x:b.x+b.width/2,y:b.y+b.height/2};
-        const offset=new DOMPoint(center.x,center.y).matrixTransform(tdPoseMatrixFP({...p,x:0,y:0,rotation}));
-        return {...p,x:pos.x-offset.x,y:pos.y-offset.y,rotation};
-    } catch(e){return p;} finally {stage.remove();}
+        const len = path.getTotalLength();
+        if (!len)
+            return p;
+        const u = Math.max(0, Math.min(1, (m.amount ?? 0) / 100)), dist = (m.reverse ? 1 - u : u) * len;
+        const gm = matrix(f.parents).multiply(tdPoseMatrixFP(guide)), inv = matrix(own?.parents || []).inverse(), map = q => new DOMPoint(q.x, q.y).matrixTransform(gm).matrixTransform(inv);
+        const pos = map(path.getPointAtLength(dist)), before = map(path.getPointAtLength(Math.max(0, dist - .1))), after = map(path.getPointAtLength(Math.min(len, dist + .1)));
+        const rotation = m.orient === false ? p.rotation : Math.atan2(after.y - before.y, after.x - before.x) * 180 / Math.PI + (m.reverse ? 180 : 0) + (m.angle ?? 90);
+        function shape(q, root = false) { const v = raw(q, t), n = a.node(q.type === 'g' ? 'g' : q.type, q.type === 'g' ? {} : v.attrs); if (q.type === 'g')
+            for (const c of q.children || [])
+                n.append(shape(c)); if (q.type === 'text')
+            n.textContent = q.text || ''; if (!root)
+            n.setAttribute('transform', tdPoseMatrixFP(v).toString()); return n; }
+        const geometry = shape(o, true);
+        stage.append(geometry);
+        const b = geometry.getBBox(), center = o.pivot || { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+        const offset = new DOMPoint(center.x, center.y).matrixTransform(tdPoseMatrixFP({ ...p, x: 0, y: 0, rotation }));
+        return { ...p, x: pos.x - offset.x, y: pos.y - offset.y, rotation };
+    }
+    catch (e) {
+        return p;
+    }
+    finally {
+        stage.remove();
+    }
 }
 function tdMotion431(a, g, o, m, t) {
     const N = (tag, attrs) => a.node(tag, attrs), cl = (x, l, h) => Math.max(l, Math.min(h, x)), time = Math.max(0, t ?? a.time ?? 0);
@@ -351,7 +436,7 @@ function tdMotion431(a, g, o, m, t) {
             let rand = (i, k) => { let x = Math.sin(i * 127.1 + k * 311.7 + (m.seed ?? 1) * 71.3 + j * 19.1) * 43758.5453; return x - Math.floor(x); };
             const original = a.locate(o.id)?.o || o, current = a.pose(original, time), parents = a.locate(o.id)?.parents || [];
             const world = (pose, at) => parents.reduce((mat, parent) => mat.multiply(tdPoseMatrixFP(a.pose(parent, at))), new DOMMatrix()).multiply(tdPoseMatrixFP(pose));
-            const currentInverse = world(current,time).inverse();
+            const currentInverse = world(current, time).inverse();
             for (let i = Math.max(-Math.floor((m.preRoll ?? 0) * rate), Math.floor((time - life) * rate) + 1); i <= Math.floor(time * rate); i++) {
                 let birth = i / rate, age = time - birth, u = age / life;
                 if (u < 0 || u >= 1)
@@ -363,13 +448,20 @@ function tdMotion431(a, g, o, m, t) {
                 // Sample historical path geometry, not the currently revealed endpoint.
                 let sample = q, sampleLength = len, bounds = b;
                 if (o.type === 'path' && n.localName === 'path' && past.attrs?.d && past.attrs.d !== q.getAttribute('d')) {
-                    sample = q.cloneNode(true); sample.setAttribute('d', past.attrs.d); stage.append(sample);
-                    sampleLength = sample.getTotalLength(); bounds = sample.getBBox();
+                    sample = q.cloneNode(true);
+                    sample.setAttribute('d', past.attrs.d);
+                    stage.append(sample);
+                    sampleLength = sample.getTotalLength();
+                    bounds = sample.getBBox();
                 }
                 let pos = m.source === 'Center' ? { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 } : m.source === 'Surface' ? { x: bounds.x + bounds.width * rand(i, 4), y: bounds.y + bounds.height * rand(i, 5) } : sample.getPointAtLength(sampleLength * (m.source === 'Outline' ? rand(i, 4) : progress));
-                if (sample !== q) sample.remove();
+                if (sample !== q)
+                    sample.remove();
                 // Convert the birth pose into the current emitter's local coordinates.
-                try { pos = new DOMPoint(pos.x, pos.y).matrixTransform(world(past, Math.max(0,birth))).matrixTransform(currentInverse); } catch (_) { /* singular transform: retain local position */ }
+                try {
+                    pos = new DOMPoint(pos.x, pos.y).matrixTransform(world(past, Math.max(0, birth))).matrixTransform(currentInverse);
+                }
+                catch (_) { /* singular transform: retain local position */ }
                 let ang = ((m.angle ?? -90) + (rand(i, 1) - .5) * (m.spread ?? 360)) * Math.PI / 180, speed = (m.speed ?? 100) * (.4 + rand(i, 2) * .9), x = pos.x + Math.cos(ang) * speed * age + (m.wind ?? 0) * age * age / 2, y = pos.y + Math.sin(ang) * speed * age + (m.gravity ?? 0) * age * age / 2, z = Math.max(.2, (m.size ?? 3) * (.5 + rand(i, 3))), color = m.shape === 'confetti' ? ['#fb7185', '#60a5fa', '#facc15', '#a78bfa'][((i % 4) + 4) % 4] : m.color || '#ffbf45', attrs = { transform: `translate(${x} ${y}) rotate(${(m.spin ?? 90) * age + i * 37})`, opacity: (1 - u) * (m.amount ?? 100) / 100, fill: color };
                 let part = N('g', attrs);
                 if (m.shape === 'line')
@@ -562,7 +654,17 @@ function tdMesh46(a, n, b, m, measure) {
 }
 function tdApplyModifiers(g, o, t) {
     const clamp = (v, l, h) => Math.max(l, Math.min(h, v));
-    for (let m of o.mods81 || []) {
+    const stack = [...(o.mods81 || [])];
+    if (o.type === 'text' && o.data21?.enabled !== false && o.data21)
+        stack.splice(Math.max(0, Math.min(stack.length, o.counterIndex34 ?? 0)), 0, { kind: 'counter34', enabled: true });
+    for (let m of stack) {
+        if (m.kind === 'counter34') {
+            const d = o.data21, ct = Math.max(0, Number(t) || 0), v = d.mode === 'rate' ? d.start + d.rate * ct : d.start + (d.end - d.start) * Math.max(0, Math.min(1, ct / Math.max(.001, d.seconds)));
+            const text = (d.prefix || '') + (d.decimals ? v : Math.floor(v + 1e-8)).toLocaleString('en-US', { useGrouping: !!d.group, minimumFractionDigits: d.decimals || 0, maximumFractionDigits: d.decimals || 0 }) + (d.suffix || '');
+            for (const n of g.querySelectorAll('text'))
+                n.textContent = text;
+            continue;
+        }
         if (!m.enabled || m.kind === 'followPath')
             continue;
         if (['goo', 'particles', 'reveal', 'trail'].includes(m.kind)) {
@@ -750,10 +852,12 @@ const TDProject = Object.freeze({
             throw Error('Invalid project items or duration');
         const ids = new Set(), stack = [...d.items];
         const safeTags = new Set(['g', 'path', 'rect', 'ellipse', 'circle', 'line', 'polyline', 'polygon', 'text', 'image', 'use', 'svg', 'defs', 'clipPath', 'mask', 'linearGradient', 'radialGradient', 'stop', 'pattern', 'symbol', 'tspan']);
-        const safeAttrs = attrs => { for (const [k, v] of Object.entries(attrs)) {
-            if (/^on/i.test(k) || /^(?:href|xlink:href|src)$/i.test(k) && /^(?:javascript|vbscript):/i.test(String(v).replace(/[\s\x00-\x1f]/g, '')))
-                throw Error('Unsafe project attribute');
-        } };
+        const safeAttrs = attrs => {
+            for (const [k, v] of Object.entries(attrs)) {
+                if (/^on/i.test(k) || /^(?:href|xlink:href|src)$/i.test(k) && /^(?:javascript|vbscript):/i.test(String(v).replace(/[\s\x00-\x1f]/g, '')))
+                    throw Error('Unsafe project attribute');
+            }
+        };
         while (stack.length) {
             const o = stack.pop();
             if (!o || typeof o.id !== 'string' || !o.id || ids.has(o.id) || typeof o.type !== 'string' || !o.attrs || typeof o.attrs !== 'object' || Array.isArray(o.attrs) || !Array.isArray(o.children) || !Array.isArray(o.keys))
@@ -785,16 +889,21 @@ const TDProject = Object.freeze({
     saveWorkspace(storage, editor) { storage.setItem('touchdrawer-workspace56', editor.snapshot()); }
 });
 const tdStartup445 = { pending: 0, booted: false, failed: false };
-function tdInstall445(fn, delay) { tdStartup445.pending++; return setTimeout(() => { try {
-    fn();
+function tdInstall445(fn, delay) {
+    tdStartup445.pending++;
+    return setTimeout(() => {
+        try {
+            fn();
+        }
+        catch (e) {
+            tdStartup445.failed = true;
+            console.error(e);
+        }
+        finally {
+            tdStartup445.pending--;
+        }
+    }, delay);
 }
-catch (e) {
-    tdStartup445.failed = true;
-    console.error(e);
-}
-finally {
-    tdStartup445.pending--;
-} }, delay); }
 function tdCleanGroups443(root) {
     const identity = v => !v || /^\s*(?:translate\(0(?:[ ,]+0)?\)|rotate\(0\)|scale\(1(?:[ ,]+1)?\)|matrix\(1[ ,]+0[ ,]+0[ ,]+1[ ,]+0[ ,]+0\))(?:(?:\s+)(?:translate\(0(?:[ ,]+0)?\)|rotate\(0\)|scale\(1(?:[ ,]+1)?\)))*\s*$/.test(v);
     for (const g of [...root.querySelectorAll('g')].reverse()) {
@@ -1349,12 +1458,18 @@ function drawer() {
                                 skippedTracks++;
                                 continue;
                             }
-                            let parsed = vals.map(v => { if (an.localName === 'animateTransform') {
-                                let xy = v.trim().split(/[ ,]+/).map(Number);
-                                return xy.length <= 2 && xy.every(Number.isFinite) ? { x: xy[0], y: xy[1] || 0 } : null;
-                            } if (attr === 'opacity')
-                                return Number.isFinite(+v) ? { opacity: +v } : null; if (attr === 'd')
-                                return o.type === 'path' && tdNormalize438(v) ? { d: tdNormalize438(v) } : null; let m = v.match(/^translate\(([-+\d.e]+)[ ,]+([-+\d.e]+)\)\s*rotate\(([-+\d.e]+)\)\s*scale\(([-+\d.e]+)[ ,]+([-+\d.e]+)\)\s*$/i); return m && m.slice(1).every(x => Number.isFinite(+x)) ? { x: +m[1], y: +m[2], rotation: +m[3], scale: 1, stretchX: +m[4], stretchY: +m[5] } : null; });
+                            let parsed = vals.map(v => {
+                                if (an.localName === 'animateTransform') {
+                                    let xy = v.trim().split(/[ ,]+/).map(Number);
+                                    return xy.length <= 2 && xy.every(Number.isFinite) ? { x: xy[0], y: xy[1] || 0 } : null;
+                                }
+                                if (attr === 'opacity')
+                                    return Number.isFinite(+v) ? { opacity: +v } : null;
+                                if (attr === 'd')
+                                    return o.type === 'path' && tdNormalize438(v) ? { d: tdNormalize438(v) } : null;
+                                let m = v.match(/^translate\(([-+\d.e]+)[ ,]+([-+\d.e]+)\)\s*rotate\(([-+\d.e]+)\)\s*scale\(([-+\d.e]+)[ ,]+([-+\d.e]+)\)\s*$/i);
+                                return m && m.slice(1).every(x => Number.isFinite(+x)) ? { x: +m[1], y: +m[2], rotation: +m[3], scale: 1, stretchX: +m[4], stretchY: +m[5] } : null;
+                            });
                             if (parsed.some(v => !v)) {
                                 skippedTracks++;
                                 continue;
@@ -1446,8 +1561,11 @@ function drawer() {
                                 g.firstChild.append(this.node('animate', { ...common, attributeName: 'd', values: ks.map(k => k.d).join(';') }));
                         }
                         if (o.type === 'g')
-                            o.children.forEach(c => { const child = [...g.children].find(n => n.getAttribute("data-id") === c.id); if (child)
-                                walk(c, child); });
+                            o.children.forEach(c => {
+                                const child = [...g.children].find(n => n.getAttribute("data-id") === c.id);
+                                if (child)
+                                    walk(c, child);
+                            });
                     };
                     walk(o, g);
                 }
@@ -1477,18 +1595,23 @@ function drawer() {
                         this.webErrorRC = (preview ? 'Preparing preview: ' : 'Preparing export: ') + Math.round((i + 1) / count * 100) + '%';
                         this.refreshBindingsTD?.();
                         await new Promise(resolve => setTimeout(resolve, 0));
-                        if (this.webGenerationRC !== token || this.panel !== 'webExport') throw Error('Generation cancelled');
+                        if (this.webGenerationRC !== token || this.panel !== 'webExport')
+                            throw Error('Generation cancelled');
                         slice = performance.now();
                     }
                 }
                 const audio = (this.media69 || []).filter(c => c.kind === 'audio' && !c.mute && c.url).map(c => ({ url: c.url, start: Number(c.start) || 0, trim: Number(c.trim) || 0, length: Number(c.length) || duration, volume: Math.max(0, Math.min(1, Number(c.volume ?? 1))) }));
                 let data = JSON.stringify({ fps, duration, loop: !!this.loopRC, frames, audio }).replace(/</g, '\\u003c');
                 if (!preview && typeof CompressionStream === 'function') {
-                    this.webErrorRC = 'Compressing animation…'; this.refreshBindingsTD?.();
+                    this.webErrorRC = 'Compressing animation…';
+                    this.refreshBindingsTD?.();
                     const packed = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
-                    let binary = ''; for (let i=0;i<packed.length;i+=16384) binary += String.fromCharCode(...packed.subarray(i,i+16384));
-                    const encoded = JSON.stringify({gzip:btoa(binary)});
-                    if (encoded.length < data.length) data = encoded;
+                    let binary = '';
+                    for (let i = 0; i < packed.length; i += 16384)
+                        binary += String.fromCharCode(...packed.subarray(i, i + 16384));
+                    const encoded = JSON.stringify({ gzip: btoa(binary) });
+                    if (encoded.length < data.length)
+                        data = encoded;
                 }
                 return { html: '<div data-td-player><div data-stage></div><script type="application/json">' + data + '</scr' + 'ipt></div>', css: cssBase + '\n[data-td-player]{width:100%;text-align:center}[data-stage] svg{margin:auto}', js: "(async function () { const root = document.querySelector('[data-td-player]'); if (!root)\n    return; let data = JSON.parse(root.querySelector('script[type=\"application/json\"]').textContent); const stage = root.querySelector('[data-stage]'); if(data.gzip){try{const bytes=Uint8Array.from(atob(data.gzip),c=>c.charCodeAt(0));data=JSON.parse(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text());}catch(e){stage.textContent='Unable to decompress animation: '+e.message;return;}} const clips = (data.audio || []).map(c => ({ ...c, el: new Audio(c.url) })); let last = -1, start = performance.now(), raf = 0, ended = false; function draw(i) { i = Math.max(0, Math.min(data.frames.length - 1, i)); if (i !== last) {\n    stage.innerHTML = data.frames[i];\n    last = i;\n} } function sound(t) { for (const c of clips) {\n    const a = c.el, local = t - c.start;\n    if (local < 0 || local >= c.length) {\n        a.pause();\n        continue;\n    }\n    a.volume = c.volume;\n    const pos = c.trim + local;\n    if (Math.abs(a.currentTime - pos) > .25) {\n        try {\n            a.currentTime = pos;\n        }\n        catch (e) { }\n    }\n    if (a.paused && !c.pending) {\n        c.pending = true;\n        a.play().catch(() => { }).finally(() => { c.pending = false; });\n    }\n} } function tick(now) { const t = (now - start) / 1000; if (!data.loop && t >= data.duration) {\n    draw(data.frames.length - 1);\n    clips.forEach(c => c.el.pause());\n    ended = true;\n    return;\n} const pos = t % data.duration; draw(Math.floor(pos * data.fps)); sound(pos); raf = requestAnimationFrame(tick); } root.addEventListener('pointerdown', () => { cancelAnimationFrame(raf); start = performance.now(); ended = false; last = -1; draw(0); sound(0); raf = requestAnimationFrame(tick); }); draw(0); raf = requestAnimationFrame(tick); })();\n" };
             }
@@ -1514,14 +1637,23 @@ function drawer() {
             if (format === 'gsap') {
                 return { html, css: cssBase, js: `const tracks=${data};\nconst timeline=gsap.timeline({repeat:${this.loopRC ? -1 : 0}});\nfor(const t of tracks){const el=document.querySelector('[data-td-track~="'+t.target+'"]');for(let i=0;i<t.values.length;i++){const at=t.times[i]*t.duration;if(i===0||t.discrete){timeline.set(el,{attr:{[t.attr]:t.values[i]}},at);}else{timeline.to(el,{attr:{[t.attr]:t.values[i]},duration:at-t.times[i-1]*t.duration,ease:'none'},t.times[i-1]*t.duration);}}} `, external: 'https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js' };
             }
-            const frames = tracks.map(t => { const prop = t.attr === 'transform' ? 'transform' : t.attr; if (!['transform', 'opacity', 'display', 'visibility', 'd'].includes(prop))
-                throw Error('Unsupported CSS animation property: ' + prop); const values = t.values.map(v => { if (prop === 'd')
-                return 'path(' + JSON.stringify(v) + ')'; if (prop === 'transform') {
-                const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-                g.setAttribute('transform', v);
-                const m = g.transform.baseVal.consolidate()?.matrix;
-                return m ? 'matrix(' + [m.a, m.b, m.c, m.d, m.e, m.f].join(',') + ')' : 'none';
-            } return v; }); return { ...t, prop, values }; });
+            const frames = tracks.map(t => {
+                const prop = t.attr === 'transform' ? 'transform' : t.attr;
+                if (!['transform', 'opacity', 'display', 'visibility', 'd'].includes(prop))
+                    throw Error('Unsupported CSS animation property: ' + prop);
+                const values = t.values.map(v => {
+                    if (prop === 'd')
+                        return 'path(' + JSON.stringify(v) + ')';
+                    if (prop === 'transform') {
+                        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+                        g.setAttribute('transform', v);
+                        const m = g.transform.baseVal.consolidate()?.matrix;
+                        return m ? 'matrix(' + [m.a, m.b, m.c, m.d, m.e, m.f].join(',') + ')' : 'none';
+                    }
+                    return v;
+                });
+                return { ...t, prop, values };
+            });
             if (format === 'css') {
                 let css = cssBase;
                 for (const t of frames) {
@@ -1588,99 +1720,155 @@ function drawer() {
             return new XMLSerializer().serializeToString(doc);
         },
         /** Return a compatibility explanation, or an empty string for an eligible engine. */
-        webBlockRC(format) { const objects = this.allObjects(); if (format === 'touchdrawer')
-            return ''; if (objects.some(o=>o.repeatTD && [o.repeatTD.object,...Object.values(o.repeatTD.props||{})].some(r=>r && r.mode!=='once'))) return 'Animation repetition requires TouchDrawer playback.'; if (this.media69?.some(c => c.kind === 'audio' || c.type === 'audio'))
-            return 'Timeline audio requires TouchDrawer playback.'; if (objects.some(o => o.mods81?.some(m => m.enabled !== false) || o.keys?.some(k => k.properties429?.mods81?.some(m => m.enabled !== false))))
-            return 'Animated modifiers and motion graphics require TouchDrawer playback.'; if (objects.some(o => o.keys?.some(k => k.fill !== undefined || k.stroke !== undefined || k.properties429 && Object.keys(k.properties429).some(n => n !== 'mods81'))))
-            return 'Animated appearance properties are not supported by this exporter.'; return ''; },
-        webAnimationApproved2(format = 'smil') { const block = this.webBlockRC(format); if (block) {
-            this.webErrorRC = block;
-            return false;
-        } const issues = this.exportIssues2(format); return !issues.length || confirm(issues.join('\n') + '\n\nContinue with web animation export?'); },
+        webBlockRC(format) {
+            const objects = this.allObjects();
+            if (format === 'touchdrawer')
+                return '';
+            if (objects.some(o => o.repeatTD && [o.repeatTD.object, ...Object.values(o.repeatTD.props || {})].some(r => r && r.mode !== 'once')))
+                return 'Animation repetition requires TouchDrawer playback.';
+            if (this.media69?.some(c => c.kind === 'audio' || c.type === 'audio'))
+                return 'Timeline audio requires TouchDrawer playback.';
+            if (objects.some(o => o.mods81?.some(m => m.enabled !== false) || o.keys?.some(k => k.properties429?.mods81?.some(m => m.enabled !== false))))
+                return 'Animated modifiers and motion graphics require TouchDrawer playback.';
+            if (objects.some(o => o.keys?.some(k => k.fill !== undefined || k.stroke !== undefined || k.properties429 && Object.keys(k.properties429).some(n => n !== 'mods81'))))
+                return 'Animated appearance properties are not supported by this exporter.';
+            return '';
+        },
+        webAnimationApproved2(format = 'smil') {
+            const block = this.webBlockRC(format);
+            if (block) {
+                this.webErrorRC = block;
+                return false;
+            }
+            const issues = this.exportIssues2(format);
+            return !issues.length || confirm(issues.join('\n') + '\n\nContinue with web animation export?');
+        },
         /** Package the same export parts used by preview and standalone HTML. */
         webDocumentRC(p, separate = false) { return '<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width,initial-scale=1">\n  <title>TouchDrawer animation</title>\n' + (separate ? '<link rel="stylesheet" href="animation.css">' : '<style>' + p.css + '</style>') + '\n</head>\n<body>\n' + p.html + (p.external ? '<script src="' + p.external + '"></script>' : '') + (p.js ? (separate ? '<script src="animation.js"></script>' : '<script>' + p.js + '</script>') : '') + '\n</body>\n</html>\n'; },
         /** Rebuild the preview and release the previous object URL. */
-        closeWebTD(panel) { this.webGenerationRC++; if(this.webPreviewRC) URL.revokeObjectURL(this.webPreviewRC); this.webPreviewRC=""; this.panel=panel; },
+        closeWebTD(panel) { this.webGenerationRC++; if (this.webPreviewRC)
+            URL.revokeObjectURL(this.webPreviewRC); this.webPreviewRC = ""; this.panel = panel; },
         async refreshWebRC() {
             const token = (this.webGenerationRC || 0) + 1;
             this.webGenerationRC = token;
             try {
-            if (this.webPreviewRC?.startsWith("blob:"))
-                URL.revokeObjectURL(this.webPreviewRC);
-            this.webPreviewRC = "";
-            if (this.webBlockRC(this.webEngineRC)) {
-                this.webEngineRC = "touchdrawer";
+                if (this.webPreviewRC?.startsWith("blob:"))
+                    URL.revokeObjectURL(this.webPreviewRC);
+                this.webPreviewRC = "";
                 if (this.webBlockRC(this.webEngineRC)) {
-                    this.webErrorRC = this.webBlockRC(this.webEngineRC);
-                    return;
+                    this.webEngineRC = "touchdrawer";
+                    if (this.webBlockRC(this.webEngineRC)) {
+                        this.webErrorRC = this.webBlockRC(this.webEngineRC);
+                        return;
+                    }
                 }
+                if (this.webGenerationRC !== token)
+                    return;
+                this.webErrorRC = 'Preparing preview…';
+                this.refreshBindingsTD?.();
+                await new Promise(resolve => setTimeout(resolve, 0));
+                if (this.webGenerationRC !== token || this.panel !== 'webExport')
+                    return;
+                const parts = await this.webAnimationParts2(this.webEngineRC, true, token);
+                if (this.webGenerationRC !== token || this.panel !== 'webExport')
+                    return;
+                this.webPreviewRC = URL.createObjectURL(new Blob([this.webDocumentRC(parts)], { type: "text/html" }));
+                this.webErrorRC = '';
             }
-            if (this.webGenerationRC !== token) return;
-            this.webErrorRC = 'Preparing preview…';
-            this.refreshBindingsTD?.();
-            await new Promise(resolve => setTimeout(resolve, 0));
-            if (this.webGenerationRC !== token || this.panel !== 'webExport') return;
-            const parts = await this.webAnimationParts2(this.webEngineRC, true, token);
-            if (this.webGenerationRC !== token || this.panel !== 'webExport') return;
-            this.webPreviewRC = URL.createObjectURL(new Blob([this.webDocumentRC(parts)], { type: "text/html" }));
-            this.webErrorRC = '';
-        }
-        catch (e) {
-            if (this.webGenerationRC !== token) return;
-            this.webPreviewRC = '';
-            this.webErrorRC = e.message;
-        } finally { this.refreshBindingsTD?.(); } },
-        async exportWebHTML2(format = this.webEngineRC) { if (!this.webAnimationApproved2(format))
-            return; try {
-            this.download(this.webDocumentRC(await this.webAnimationParts2(format)), 'animation-' + format + '.html', 'text/html');
-        }
-        catch (e) {
-            this.webErrorRC = e.message;
-        } },
+            catch (e) {
+                if (this.webGenerationRC !== token)
+                    return;
+                this.webPreviewRC = '';
+                this.webErrorRC = e.message;
+            }
+            finally {
+                this.refreshBindingsTD?.();
+            }
+        },
+        async exportWebHTML2(format = this.webEngineRC) {
+            if (!this.webAnimationApproved2(format))
+                return;
+            try {
+                this.download(this.webDocumentRC(await this.webAnimationParts2(format)), 'animation-' + format + '.html', 'text/html');
+            }
+            catch (e) {
+                this.webErrorRC = e.message;
+            }
+        },
         async copyWebHTMLRC() {
-            if (!this.webAnimationApproved2(this.webEngineRC)) return;
-            try { await navigator.clipboard.writeText(this.webDocumentRC(await this.webAnimationParts2(this.webEngineRC))); this.webErrorRC = 'HTML copied.'; }
-            catch (e) { this.webErrorRC = 'Unable to copy HTML: ' + e.message; }
+            if (!this.webAnimationApproved2(this.webEngineRC))
+                return;
+            try {
+                await navigator.clipboard.writeText(this.webDocumentRC(await this.webAnimationParts2(this.webEngineRC)));
+                this.webErrorRC = 'HTML copied.';
+            }
+            catch (e) {
+                this.webErrorRC = 'Unable to copy HTML: ' + e.message;
+            }
         },
         async runWebExportTD(method) {
-            if (this.webBusyTD) return;
+            if (this.webBusyTD)
+                return;
             this.webBusyTD = true;
-            try { await this[method](); }
-            finally { this.webBusyTD = false; if (this.webErrorRC.startsWith('Preparing export:') || this.webErrorRC === 'Compressing animation…') this.webErrorRC = ''; this.refreshBindingsTD?.(); }
+            try {
+                await this[method]();
+            }
+            finally {
+                this.webBusyTD = false;
+                if (this.webErrorRC.startsWith('Preparing export:') || this.webErrorRC === 'Compressing animation…')
+                    this.webErrorRC = '';
+                this.refreshBindingsTD?.();
+            }
         },
         /** Download the selected engine’s separate source files. */
-        async exportWebSourcesRC() { if (!this.webAnimationApproved2(this.webEngineRC))
-            return; try {
-            const p = await this.webAnimationParts2(this.webEngineRC);
-            this.download(this.webDocumentRC(p, true), 'animation.html', 'text/html');
-            this.download(p.css, 'animation.css', 'text/css');
-            if (p.js)
-                this.download(p.js, 'animation.js', 'text/javascript');
-        }
-        catch (e) {
-            this.webErrorRC = e.message;
-        } },
-        exportIssues2(format) { const issues = []; const objects = this.allObjects(); if (format === 'touchdrawer') {
-            if (this.media69?.some(c => c.kind === 'audio' && !c.mute))
-                issues.push('Browsers may require a tap on the animation to enable sound.');
-            issues.push('Native playback uses sampled SVG frames; large projects may exceed export limits.');
-            return issues;
-        } if (this.media69?.some(c => c.kind === 'audio' || c.type === 'audio'))
-            issues.push('Timeline audio is not included in this vector animation export.'); if (objects.some(o => o.mods81?.some(m => m.enabled !== false) || o.keys?.some(k => k.properties429?.mods81?.length)))
-            issues.push('Active or animated modifiers may not be represented by vector animation tracks.'); if (objects.some(o => o.keys?.some(k => k.fill !== undefined || k.stroke !== undefined || k.properties429)))
-            issues.push('Animated appearance properties may not translate into vector animation tracks.'); if (format === 'css' || format === 'waapi')
-            issues.push('SVG path and visibility animation support varies by browser.'); if (format === 'gsap')
-            issues.push('GSAP export loads an external JavaScript library.'); return issues; }, exportSVG(a) { if (a) {
-            const block = this.webBlockRC('smil');
-            if (block) {
-                this.webErrorRC = block;
-                this.status = block;
+        async exportWebSourcesRC() {
+            if (!this.webAnimationApproved2(this.webEngineRC))
                 return;
+            try {
+                const p = await this.webAnimationParts2(this.webEngineRC);
+                this.download(this.webDocumentRC(p, true), 'animation.html', 'text/html');
+                this.download(p.css, 'animation.css', 'text/css');
+                if (p.js)
+                    this.download(p.js, 'animation.js', 'text/javascript');
             }
-            const issues = this.exportIssues2('smil');
-            if (issues.length && !confirm(issues.join('\n') + '\n\nExport anyway? Choose a rendered video for greater visual fidelity.'))
-                return;
-        } this.download(this.svgString(a), a ? 'animation.svg' : 'drawing.svg', 'image/svg+xml'); }, async video() {
+            catch (e) {
+                this.webErrorRC = e.message;
+            }
+        },
+        exportIssues2(format) {
+            const issues = [];
+            const objects = this.allObjects();
+            if (format === 'touchdrawer') {
+                if (this.media69?.some(c => c.kind === 'audio' && !c.mute))
+                    issues.push('Browsers may require a tap on the animation to enable sound.');
+                issues.push('Native playback uses sampled SVG frames; large projects may exceed export limits.');
+                return issues;
+            }
+            if (this.media69?.some(c => c.kind === 'audio' || c.type === 'audio'))
+                issues.push('Timeline audio is not included in this vector animation export.');
+            if (objects.some(o => o.mods81?.some(m => m.enabled !== false) || o.keys?.some(k => k.properties429?.mods81?.length)))
+                issues.push('Active or animated modifiers may not be represented by vector animation tracks.');
+            if (objects.some(o => o.keys?.some(k => k.fill !== undefined || k.stroke !== undefined || k.properties429)))
+                issues.push('Animated appearance properties may not translate into vector animation tracks.');
+            if (format === 'css' || format === 'waapi')
+                issues.push('SVG path and visibility animation support varies by browser.');
+            if (format === 'gsap')
+                issues.push('GSAP export loads an external JavaScript library.');
+            return issues;
+        }, exportSVG(a) {
+            if (a) {
+                const block = this.webBlockRC('smil');
+                if (block) {
+                    this.webErrorRC = block;
+                    this.status = block;
+                    return;
+                }
+                const issues = this.exportIssues2('smil');
+                if (issues.length && !confirm(issues.join('\n') + '\n\nExport anyway? Choose a rendered video for greater visual fidelity.'))
+                    return;
+            }
+            this.download(this.svgString(a), a ? 'animation.svg' : 'drawing.svg', 'image/svg+xml');
+        }, async video() {
             if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream || !MediaRecorder.isTypeSupported('video/webm')) {
                 this.status = 'WebM recording is not supported by this browser.';
                 return;
@@ -2134,23 +2322,26 @@ function tdBoolean(polys, op) {
     for (let P of polys)
         for (let i = 0; i < P.length; i++) {
             let a = P[i], b = P[(i + 1) % P.length], r = sub(b, a), ts = [0, 1];
-            for (let Q of polys) { if (Q === P) continue; for (let j = 0; j < Q.length; j++) {
-                let c = Q[j], d = Q[(j + 1) % Q.length], s = sub(d, c), den = cross(r, s), q = sub(c, a);
-                if (Math.abs(den) > 1e-10) {
-                    let t = cross(q, s) / den, u = cross(q, r) / den;
-                    if (t > 0 && t < 1 && u >= 0 && u <= 1)
-                        ts.push(t);
+            for (let Q of polys) {
+                if (Q === P)
+                    continue;
+                for (let j = 0; j < Q.length; j++) {
+                    let c = Q[j], d = Q[(j + 1) % Q.length], s = sub(d, c), den = cross(r, s), q = sub(c, a);
+                    if (Math.abs(den) > 1e-10) {
+                        let t = cross(q, s) / den, u = cross(q, r) / den;
+                        if (t > 0 && t < 1 && u >= 0 && u <= 1)
+                            ts.push(t);
+                    }
+                    else if (Math.abs(cross(q, r)) < 1e-8) {
+                        let rr = r.x * r.x + r.y * r.y;
+                        if (rr)
+                            for (let v of [c, d]) {
+                                let w = sub(v, a), t = (w.x * r.x + w.y * r.y) / rr;
+                                if (t > 0 && t < 1)
+                                    ts.push(t);
+                            }
+                    }
                 }
-                else if (Math.abs(cross(q, r)) < 1e-8) {
-                    let rr = r.x * r.x + r.y * r.y;
-                    if (rr)
-                        for (let v of [c, d]) {
-                            let w = sub(v, a), t = (w.x * r.x + w.y * r.y) / rr;
-                            if (t > 0 && t < 1)
-                                ts.push(t);
-                        }
-                }
-            }
             }
             ts.sort((a, b) => a - b);
             for (let j = 1; j < ts.length; j++) {
@@ -3023,21 +3214,24 @@ drawer = function () {
             this.$refs.overlay.prepend(ghost);
         },
         timelineItems() { return this.items.filter(o => o.cel === undefined).reverse(); },
-        timelineWidth() { let el = document.querySelector('.anim-scroll'); return Math.max(180, (el?.clientWidth || 400) - 120) * this.timelineZoom; },
+        timelineWidth() { let el = document.querySelector('.anim-scroll'); return Math.max(180, (el?.clientWidth || 400) - 188) * this.timelineZoom; },
         zoomTimeline(f) {
             let el = document.querySelector('.anim-scroll');
             this.timelineZoom = f === 0 ? 1 : Math.max(1, Math.min(2048, this.timelineZoom * f));
             this.render();
             requestAnimationFrame(() => {
                 if (el)
-                    el.scrollLeft = f === 0 ? 0 : Math.max(0, this.timelineWidth() * this.time / this.duration - (el.clientWidth - 120) / 2);
+                    el.scrollLeft = f === 0 ? 0 : Math.max(0, this.timelineWidth() * this.time / this.duration - (el.clientWidth - 188) / 2);
             });
         },
         rulerTicks() {
-            let total = this.duration * this.fps, step = Math.max(1, Math.ceil(total / Math.max(5, this.timelineWidth() / 55)));
+            let total = this.duration, step = total / Math.max(2, Math.floor(this.timelineWidth() / 70));
             let out = [];
-            for (let f = 0; f <= total; f += step)
-                out.push({ id: f, t: f / this.fps, label: step === 1 ? f + 'f' : (f / this.fps).toFixed(2) + 's' });
+            const count = Math.round(total / step);
+            for (let i = 0; i <= count; i++) {
+                const t = i === count ? total : i * step;
+                out.push({ id: i, t, label: t.toFixed(2) + 's' });
+            }
             return out;
         },
         svgString(animated = false, t = this.time) {
@@ -3376,31 +3570,50 @@ drawer = function () {
             return g;
         },
         repeatConfigTD(o, prop) {
-            if (prop && o.repeatTD?.props?.[prop]) return { config:o.repeatTD.props[prop], keys:this.propertyKeys(o,prop) };
-            if (o.repeatTD?.object) return {config:o.repeatTD.object,keys:this.summaryKeys76(o)};
-            const parents=this.locate(o.id)?.parents || [];
-            for (const parent of [...parents].reverse()) if (parent.repeatTD?.object) return {config:parent.repeatTD.object,keys:this.summaryKeys76(parent)};
-            return {config:null,keys:[]};
+            if (prop && o.repeatTD?.props?.[prop])
+                return { config: o.repeatTD.props[prop], keys: this.propertyKeys(o, prop) };
+            if (o.repeatTD?.object)
+                return { config: o.repeatTD.object, keys: this.summaryKeys76(o) };
+            const parents = this.locate(o.id)?.parents || [];
+            for (const parent of [...parents].reverse())
+                if (parent.repeatTD?.object)
+                    return { config: parent.repeatTD.object, keys: this.summaryKeys76(parent) };
+            return { config: null, keys: [] };
         },
-        repeatTimeTD(o, prop, t, keys) { const r=this.repeatConfigTD(o,prop); return tdRepeatTime(t,r.config,r.keys.length?r.keys:keys); },
-        repeatOpenTD:null,
-        openRepeatTD(o,prop='') {
-            if(this.isLocked(o)) return;
-            const existing=prop?o.repeatTD?.props?.[prop]:o.repeatTD?.object;
-            this.repeatOpenTD={id:o.id,prop,mode:existing?.mode||'once',count:existing?.count||3,custom:existing?.start!=null,start:existing?.start??0,end:existing?.end??this.duration};
+        repeatTimeTD(o, prop, t, keys) { const r = this.repeatConfigTD(o, prop); return tdRepeatTime(t, r.config, r.keys.length ? r.keys : keys); },
+        repeatOpenTD: null,
+        openRepeatTD(o, prop = '') {
+            if (this.isLocked(o))
+                return;
+            const existing = prop ? o.repeatTD?.props?.[prop] : o.repeatTD?.object;
+            this.repeatOpenTD = { id: o.id, prop, mode: existing?.mode || 'once', count: existing?.count || 3, custom: existing?.start != null, start: existing?.start ?? 0, end: existing?.end ?? this.duration };
         },
         saveRepeatTD() {
-            const d=this.repeatOpenTD,o=this.locate(d?.id)?.o || this.allObjects().find(n=>n.id===d?.id);
-            if(!o||this.isLocked(o)) return;
-            if(d.custom && !(Number(d.start)>=0 && Number(d.end)>Number(d.start) && Number(d.end)<=this.duration)){this.status='Invalid repeat range';return;}
-            this.commit(); const config={mode:d.mode,count:Math.max(1,Math.floor(Number(d.count)||1))};
-            if(d.custom){config.start=Number(d.start);config.end=Number(d.end);}
-            o.repeatTD ||= {props:{}}; o.repeatTD.props ||= {};
-            if(d.prop)o.repeatTD.props[d.prop]=config;else o.repeatTD.object=config;
-            this.repeatOpenTD=null;this.seek(this.time);
+            const d = this.repeatOpenTD, o = this.locate(d?.id)?.o || this.allObjects().find(n => n.id === d?.id);
+            if (!o || this.isLocked(o))
+                return;
+            if (d.custom && !(Number(d.start) >= 0 && Number(d.end) > Number(d.start) && Number(d.end) <= this.duration)) {
+                this.status = 'Invalid repeat range';
+                return;
+            }
+            this.commit();
+            const config = { mode: d.mode, count: Math.max(1, Math.floor(Number(d.count) || 1)) };
+            if (d.custom) {
+                config.start = Number(d.start);
+                config.end = Number(d.end);
+            }
+            o.repeatTD ||= { props: {} };
+            o.repeatTD.props ||= {};
+            if (d.prop)
+                o.repeatTD.props[d.prop] = config;
+            else
+                o.repeatTD.object = config;
+            this.repeatOpenTD = null;
+            this.seek(this.time);
         },
-        repeatActiveTD(o,prop=''){const r=this.repeatConfigTD(o,prop);return !!r.config&&r.config.mode!=='once';},
-        repeatBandTD(o,prop='') {const r=this.repeatConfigTD(o,prop),k=r.keys,c=r.config;if(!c||c.mode==='once'||!k.length)return 'display:none';const a=c.start??Math.min(...k.map(v=>v.t)),b=c.end??Math.max(...k.map(v=>v.t)),end=c.mode==='count'?Math.min(this.duration,a+(b-a)*c.count):this.duration;return b>a&&end>b?'left:'+100*b/this.duration+'%;width:'+100*(end-b)/this.duration+'%':'display:none';},
+        repeatActiveTD(o, prop = '') { const r = this.repeatConfigTD(o, prop); return !!r.config && r.config.mode !== 'once'; },
+        repeatBandTD(o, prop = '') { const r = this.repeatConfigTD(o, prop), k = r.keys, c = r.config; if (!c || c.mode === 'once' || !k.length)
+            return 'display:none'; const a = c.start ?? Math.min(...k.map(v => v.t)), b = c.end ?? Math.max(...k.map(v => v.t)), end = c.mode === 'count' ? Math.min(this.duration, a + (b - a) * c.count) : this.duration; return b > a && end > b ? 'left:' + 100 * b / this.duration + '%;width:' + 100 * (end - b) / this.duration + '%' : 'display:none'; },
         propertyKeys(o, k) { return (o.keys || []).filter(v => Object.prototype.hasOwnProperty.call(v, k)); },
         pose(o, t) {
             if (t === null || !o.keys?.length)
@@ -3685,8 +3898,10 @@ drawer = function () {
             if (!os.length)
                 return;
             this.commit();
-            if (k === "fill" || k === "stroke") this[k] = v;
-            if (k === "stroke-width") this.width = Math.max(0, Number(v) || 0);
+            if (k === "fill" || k === "stroke")
+                this[k] = v;
+            if (k === "stroke-width")
+                this.width = Math.max(0, Number(v) || 0);
             let apply = o => {
                 if (this.isLocked(o))
                     return;
@@ -3772,21 +3987,25 @@ drawer = function () {
             this.tool = 'Select';
             this.drawingMode = false;
             this.panel = '';
-            let parse = ([type, attrs, children]) => { let at = { ...attrs }; if (at.style) {
-                let rest = [];
-                for (let part of at.style.split(';')) {
-                    let i = part.indexOf(':');
-                    let k = part.slice(0, i).trim(), v = part.slice(i + 1).trim();
-                    if (['fill', 'stroke', 'fill-opacity', 'stroke-opacity'].includes(k))
-                        at[k] = v;
-                    else if (part.trim())
-                        rest.push(part);
+            let parse = ([type, attrs, children]) => {
+                let at = { ...attrs };
+                if (at.style) {
+                    let rest = [];
+                    for (let part of at.style.split(';')) {
+                        let i = part.indexOf(':');
+                        let k = part.slice(0, i).trim(), v = part.slice(i + 1).trim();
+                        if (['fill', 'stroke', 'fill-opacity', 'stroke-opacity'].includes(k))
+                            at[k] = v;
+                        else if (part.trim())
+                            rest.push(part);
+                    }
+                    if (rest.length)
+                        at.style = rest.join(';');
+                    else
+                        delete at.style;
                 }
-                if (rest.length)
-                    at.style = rest.join(';');
-                else
-                    delete at.style;
-            } return this.make(type, at, children.map(parse)); };
+                return this.make(type, at, children.map(parse));
+            };
             let [wallColor, road, roadBottom, floor, wall, shadow, char] = walkSource30.map(parse);
             wallColor.name = 'Wall color';
             road.name = 'Sidewalk color';
@@ -3985,28 +4204,68 @@ drawer = function () {
             this.render();
         },
         addSelectedNodesTD() {
-            const o=this.current(), a=this.nodePath();
-            const selected=new Set(this.owner80===o?.id ? this.nodes80 : []);
-            if(!a || selected.size<2){this.nodeInsert=!this.nodeInsert;return;}
-            const indices=[]; let start=null, prev=null;
-            for(let i=0;i<a.length;i++){
-                const x=a[i]; if(x.c==='M'){start=prev=x;continue;}
-                const end=x.c==='Z'?start:x;
-                if(prev&&end&&selected.has(prev.idx+prev.v.length-2)&&selected.has(end.idx+end.v.length-2)) indices.push(i);
-                prev=x.c==='Z'?null:x;
+            const o = this.current(), a = this.nodePath();
+            const selected = new Set(this.owner80 === o?.id ? this.nodes80 : []);
+            if (!a || selected.size < 2) {
+                this.nodeInsert = !this.nodeInsert;
+                return;
             }
-            if(!indices.length){this.status='Select adjacent nodes';return;}
-            const signature=a.map(x=>x.c).join('');
-            function split(d){const p=tdSegments(d);if(!p||p.map(x=>x.c).join('')!==signature)return null;
-                for(const i of [...indices].reverse()){
-                    const x=p[i], u=p[i-1].v.slice(-2), v=x.c==='Z'?p.slice(0,i).reverse().find(z=>z.c==='M').v:x.v.slice(-2);
-                    if(x.c==='C'){const b=tdMix(u,x.v.slice(0,2),.5),c=tdMix(x.v.slice(0,2),x.v.slice(2,4),.5),d=tdMix(x.v.slice(2,4),v,.5),f=tdMix(b,c,.5),g=tdMix(c,d,.5),r=tdMix(f,g,.5);p.splice(i,1,{c:'C',v:[...b,...f,...r]},{c:'C',v:[...g,...d,...v]});}
-                    else p.splice(i,0,{c:'L',v:tdMix(u,v,.5)});
-                }return tdPath(p);
+            const indices = [];
+            let start = null, prev = null;
+            for (let i = 0; i < a.length; i++) {
+                const x = a[i];
+                if (x.c === 'M') {
+                    start = prev = x;
+                    continue;
+                }
+                const end = x.c === 'Z' ? start : x;
+                if (prev && end && selected.has(prev.idx + prev.v.length - 2) && selected.has(end.idx + end.v.length - 2))
+                    indices.push(i);
+                prev = x.c === 'Z' ? null : x;
             }
-            const changes=[];for(const k of o.keys||[]){for(const target of [k,k.properties429?.attrs]){if(typeof target?.d==='string'){const d=split(target.d);if(d===null){this.status='Path keyframes have different node layouts';return;}changes.push([target,d]);}}}
-            const d=split(o.attrs.d);this.commit();for(const [target,value] of changes)target.d=value;
-            this.nodes80=[];this.nodeIndex=-1;this.nodeModes={};this.nodeInsert=false;this.nodeApply(tdSegments(d));this.status='Inserted '+indices.length+' node(s)';
+            if (!indices.length) {
+                this.status = 'Select adjacent nodes';
+                return;
+            }
+            const signature = a.map(x => x.c).join('');
+            function split(d) {
+                const p = tdSegments(d);
+                if (!p || p.map(x => x.c).join('') !== signature)
+                    return null;
+                for (const i of [...indices].reverse()) {
+                    const x = p[i], u = p[i - 1].v.slice(-2), v = x.c === 'Z' ? p.slice(0, i).reverse().find(z => z.c === 'M').v : x.v.slice(-2);
+                    if (x.c === 'C') {
+                        const b = tdMix(u, x.v.slice(0, 2), .5), c = tdMix(x.v.slice(0, 2), x.v.slice(2, 4), .5), d = tdMix(x.v.slice(2, 4), v, .5), f = tdMix(b, c, .5), g = tdMix(c, d, .5), r = tdMix(f, g, .5);
+                        p.splice(i, 1, { c: 'C', v: [...b, ...f, ...r] }, { c: 'C', v: [...g, ...d, ...v] });
+                    }
+                    else
+                        p.splice(i, 0, { c: 'L', v: tdMix(u, v, .5) });
+                }
+                return tdPath(p);
+            }
+            const changes = [];
+            for (const k of o.keys || []) {
+                for (const target of [k, k.properties429?.attrs]) {
+                    if (typeof target?.d === 'string') {
+                        const d = split(target.d);
+                        if (d === null) {
+                            this.status = 'Path keyframes have different node layouts';
+                            return;
+                        }
+                        changes.push([target, d]);
+                    }
+                }
+            }
+            const d = split(o.attrs.d);
+            this.commit();
+            for (const [target, value] of changes)
+                target.d = value;
+            this.nodes80 = [];
+            this.nodeIndex = -1;
+            this.nodeModes = {};
+            this.nodeInsert = false;
+            this.nodeApply(tdSegments(d));
+            this.status = 'Inserted ' + indices.length + ' node(s)';
         },
         nodeDelete() {
             let a = this.nodePath();
@@ -4284,42 +4543,72 @@ drawer = function () {
     const a = exportDrawer41();
     return Object.assign(a, {
         exportResultURLRC: '', exportResultNameRC: '', exportFrameTimeRC: 0, exportPreviewURLRC: '', exportPreviewPlayingRC: false, exportPreviewTokenRC: 0, exportPreviewErrorRC: '',
-        stopExportPreviewRC() { this.exportPreviewTokenRC++; this.exportPreviewPlayingRC=false; },
-        drawExportPreviewRC(t) {
+        stopExportPreviewRC() { this.exportPreviewTokenRC++; this.exportPreviewPlayingRC = false; },
+        async drawExportPreviewRC(t) {
+            if (this.td32PreviewBusy)
+                return;
+            this.td32PreviewBusy = true;
+            const token = this.exportPreviewTokenRC;
             try {
-                const raw = this.svgString(false, t);
+                const raw = await this.td32Frame(t);
+                if (token !== this.exportPreviewTokenRC)
+                    return;
                 const stage = document.querySelector('[data-td-export-stage]');
-                if (!stage) throw Error('Export preview stage is unavailable.');
+                if (!stage)
+                    throw Error('Export preview stage is unavailable.');
                 const doc = new DOMParser().parseFromString(raw, 'image/svg+xml');
-                if (doc.querySelector('parsererror')) throw Error('Invalid SVG preview frame.');
+                if (doc.querySelector('parsererror'))
+                    throw Error('Invalid SVG preview frame.');
                 const svg = document.importNode(doc.documentElement, true);
                 svg.style.cssText = 'display:block;max-width:100%;max-height:240px;width:auto;height:auto;margin:auto';
                 stage.replaceChildren(svg);
                 this.exportPreviewErrorRC = '';
-            } catch(e) { this.exportPreviewErrorRC=e.message; this.stopExportPreviewRC(); }
+            }
+            catch (e) {
+                this.exportPreviewErrorRC = e.message;
+                this.stopExportPreviewRC();
+            }
+            finally {
+                this.td32PreviewBusy = false;
+            }
         },
         closeExportPreviewRC() { this.stopExportPreviewRC(); document.querySelector('[data-td-export-stage]')?.replaceChildren(); },
-        playExportPreviewRC(restart=false) {
+        playExportPreviewRC(restart = false) {
             this.stopExportPreviewRC();
-            if(restart) this.exportPreviewTimeRC=0;
-            const token=this.exportPreviewTokenRC, start=performance.now(), offset=this.exportPreviewTimeRC||0;
-            this.exportPreviewPlayingRC=true;
-            let last=-1;
-            const tick=()=>{
-                if(token!==this.exportPreviewTokenRC) return;
-                if(this.panel!=='export41'||this.exportBusy){this.closeExportPreviewRC();return;}
-                const duration=Math.max(.001,this.duration), fps=Math.max(1,Math.min(15,this.exportFPS||24));
-                const frame=Math.floor(((offset+(performance.now()-start)/1000)%duration)*fps);
-                if(frame!==last){last=frame;this.exportPreviewTimeRC=frame/fps;this.drawExportPreviewRC(frame/fps);}
-                if(token===this.exportPreviewTokenRC) requestAnimationFrame(tick);
-            }; tick();
+            if (restart)
+                this.exportPreviewTimeRC = 0;
+            const token = this.exportPreviewTokenRC, start = performance.now(), offset = this.exportPreviewTimeRC || 0;
+            this.exportPreviewPlayingRC = true;
+            let last = -1;
+            const tick = () => {
+                if (token !== this.exportPreviewTokenRC)
+                    return;
+                if (this.panel !== 'export41' || this.exportBusy) {
+                    this.closeExportPreviewRC();
+                    return;
+                }
+                const duration = Math.max(.001, this.duration), fps = Math.max(1, Math.min(15, this.exportFPS || 24));
+                const frame = Math.floor(((offset + (performance.now() - start) / 1000) % duration) * fps);
+                if (frame !== last) {
+                    last = frame;
+                    this.exportPreviewTimeRC = frame / fps;
+                    this.drawExportPreviewRC(frame / fps);
+                }
+                if (token === this.exportPreviewTokenRC)
+                    requestAnimationFrame(tick);
+            };
+            tick();
         },
         exportPreviewTimeRC: 0,
         gifLoops: 0, gifTransparent: true, gifQuality: 'high', gifDither: false, exportFormat: 'mp4', exportWidth: 600, exportHeight: 600, exportFPS: 30, exportLoops: 1, exportQuality: 8, exportBusy: false, exportProgress: 0, exportMessage: '', exportCancel: false,
-        openExport41(format) { const b = this.exportBounds(); this.exportFrameTimeRC = this.time; this.playing = false; cancelAnimationFrame(this.raf); this.raf = 0; this.exportFormat = format; this.exportWidth = Math.round(b[2]); this.exportHeight = Math.round(b[3]); this.exportFPS = Math.min(format === 'gif' ? 50 : 120, this.fps || 30); this.exportLoops = 1; this.exportMessage = ''; this.exportProgress = 0; this.panel = 'export41'; this.closeExportPreviewRC(); this.exportPreviewTimeRC=0; if(['png','svg'].includes(format)) this.drawExportPreviewRC(this.exportFrameTimeRC); else this.playExportPreviewRC(true); },
+        openExport41(format) { const b = this.exportBounds(); this.exportFrameTimeRC = this.time; this.playing = false; cancelAnimationFrame(this.raf); this.raf = 0; this.exportFormat = format; this.exportWidth = Math.round(b[2]); this.exportHeight = Math.round(b[3]); this.exportFPS = Math.min(format === 'gif' ? 50 : 120, this.fps || 30); this.exportLoops = 1; this.exportMessage = ''; this.exportProgress = 0; this.panel = 'export41'; this.closeExportPreviewRC(); this.exportPreviewTimeRC = 0; if (['png', 'svg'].includes(format))
+            this.drawExportPreviewRC(this.exportFrameTimeRC);
+        else
+            this.playExportPreviewRC(true); },
         saveExportResultRC(data, name, type) {
-            if (this.exportResultURLRC) URL.revokeObjectURL(this.exportResultURLRC);
-            this.exportResultURLRC = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], {type}));
+            if (this.exportResultURLRC)
+                URL.revokeObjectURL(this.exportResultURLRC);
+            this.exportResultURLRC = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type }));
             this.exportResultNameRC = name;
             this.download(data, name, type);
         },
@@ -4327,25 +4616,41 @@ drawer = function () {
             if (this.exportBusy)
                 return;
             this.stopExportPreviewRC();
-            if (this.exportResultURLRC) URL.revokeObjectURL(this.exportResultURLRC);
-            this.exportResultURLRC = ""; this.exportResultNameRC = "";
-            if(this.exportFormat==='svg'){this.saveExportResultRC(this.svgString(false,this.exportFrameTimeRC),'drawing.svg','image/svg+xml');return;}
+            if (this.exportResultURLRC)
+                URL.revokeObjectURL(this.exportResultURLRC);
+            this.exportResultURLRC = "";
+            this.exportResultNameRC = "";
+            if (this.exportFormat === 'svg') {
+                this.saveExportResultRC(this.svgString(false, this.exportFrameTimeRC), 'drawing.svg', 'image/svg+xml');
+                return;
+            }
             this.exportBusy = true;
             this.exportCancel = false;
             this.exportProgress = 0;
             this.exportMessage = 'Preparing…';
+            while (this.td32PreviewBusy)
+                await new Promise(r => setTimeout(r, 30));
             this.refreshBindingsTD?.();
-            await new Promise(r=>setTimeout(r, 0));
+            await new Promise(r => setTimeout(r, 0));
             this.playing = false;
             cancelAnimationFrame(this.raf);
             this.raf = 0;
             this.render();
             const fmt = this.exportFormat, duration = this.duration;
             let lastProgress = -1;
-            const check = () => { if (this.exportCancel)
-                throw Error('Export cancelled'); }, progress = (i, n) => { const p = Math.round(i / n * 100); if (p === lastProgress)
-                return; lastProgress = p; this.exportProgress = p; this.exportMessage = `Rendering ${i} / ${n}`; this.refreshBindingsTD?.(); }, pause = () => new Promise(r => setTimeout(r, 0));
-            let stream, rec;
+            const check = () => {
+                if (this.exportCancel)
+                    throw Error('Export cancelled');
+            }, progress = (i, n) => {
+                const p = Math.round(i / n * 100);
+                if (p === lastProgress)
+                    return;
+                lastProgress = p;
+                this.exportProgress = p;
+                this.exportMessage = `Rendering ${i} / ${n}`;
+                this.refreshBindingsTD?.();
+            }, pause = () => new Promise(r => setTimeout(r, 0));
+            let stream, rec, audioCtx, audioSource;
             try {
                 const { w, h, fps, loops, frames, total } = TDExport.settings(this.exportWidth, this.exportHeight, this.exportFPS, this.exportLoops, duration, fmt);
                 {
@@ -4357,16 +4662,23 @@ drawer = function () {
                         throw Error('Canvas unavailable');
                     const paint = async (t, white = false) => {
                         check();
-                        const raw = this.svgString(false, t);
+                        const raw = await this.td32Frame(t);
                         const doc = new DOMParser().parseFromString(raw, 'image/svg+xml');
-                        if (doc.querySelector('parsererror')) throw Error('Invalid rendered SVG at '+t.toFixed(3)+'s');
+                        if (doc.querySelector('parsererror'))
+                            throw Error('Invalid rendered SVG at ' + t.toFixed(3) + 's');
                         doc.documentElement.setAttribute('width', w);
                         doc.documentElement.setAttribute('height', h);
                         let url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(doc)], { type: 'image/svg+xml' }));
                         try {
                             let im = new Image();
-                            const load = src => new Promise((resolve,reject) => { const timer=setTimeout(()=>reject(Error('SVG image decode timed out')),15000); im.onload=()=>{clearTimeout(timer);resolve();}; im.onerror=()=>{clearTimeout(timer);reject(Error('SVG image decode failed'));}; im.src=src; });
-                            try { await load(url); } catch (e) { im = new Image(); await load('data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(doc))); }
+                            const load = src => new Promise((resolve, reject) => { const timer = setTimeout(() => reject(Error('SVG image decode timed out')), 15000); im.onload = () => { clearTimeout(timer); resolve(); }; im.onerror = () => { clearTimeout(timer); reject(Error('SVG image decode failed')); }; im.src = src; });
+                            try {
+                                await load(url);
+                            }
+                            catch (e) {
+                                im = new Image();
+                                await load('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(doc)));
+                            }
                             ctx.clearRect(0, 0, w, h);
                             if (white) {
                                 ctx.fillStyle = '#fff';
@@ -4378,7 +4690,7 @@ drawer = function () {
                             URL.revokeObjectURL(url);
                         }
                     };
-                    const png = () => new Promise((resolve, reject) => {const timer=setTimeout(()=>reject(Error('PNG encoding timed out')),15000);canvas.toBlob(b=>{clearTimeout(timer);b?resolve(b):reject(Error('PNG encoding failed'));}, 'image/png');});
+                    const png = () => new Promise((resolve, reject) => { const timer = setTimeout(() => reject(Error('PNG encoding timed out')), 15000); canvas.toBlob(b => { clearTimeout(timer); b ? resolve(b) : reject(Error('PNG encoding failed')); }, 'image/png'); });
                     if (fmt === 'png') {
                         await paint(this.exportFrameTimeRC);
                         const blob = await png();
@@ -4417,40 +4729,143 @@ drawer = function () {
                         this.saveExportResultRC(tdZip41(entries), 'frames.zip', 'application/zip');
                     }
                     else {
-                        if (!window.MediaRecorder || !canvas.captureStream)
-                            throw Error('Video recording unavailable in this browser');
-                        let types = fmt === 'mp4' ? ['video/mp4;codecs=avc1.42001f', 'video/mp4'] : ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
-                        let mime = types.find(t => MediaRecorder.isTypeSupported(t));
-                        if (!mime)
-                            throw Error(fmt === 'mp4' ? 'MP4 encoding unavailable here. Choose WebM instead.' : 'WebM encoding unavailable here.');
-                        await paint(0, true);
-                        stream = canvas.captureStream(0);
-                        let track = stream.getVideoTracks()[0];
-                        if (!track?.requestFrame) { stream.getTracks().forEach(t=>t.stop()); stream = canvas.captureStream(fps); track = stream.getVideoTracks()[0]; }
-                        rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: Math.max(1, +this.exportQuality || 8) * 1000000 });
-                        let chunks = [], done = new Promise((resolve, reject) => {
-                            rec.ondataavailable = e => {
-                                if (e.data.size)
-                                    chunks.push(e.data);
-                            };
-                            rec.onstop = () => resolve(new Blob(chunks, { type: rec.mimeType }));
-                            rec.onerror = e => reject(e.error || Error('Recording failed'));
-                        });
-                        rec.start();
-                        for (let i = 0; i < total; i++) {
-                            const start = performance.now();
-                            if(i) await paint((i % frames) / fps, true);
-                            track?.requestFrame?.();
-                            progress(i + 1, total);
-                            await new Promise(r => setTimeout(r, Math.max(0, 1000 / fps - (performance.now() - start))));
+                        const clips = this.allObjects().filter(o => o.video22 && !o.hidden && !o.video22.mute && (o.video22.volume ?? 1) > 0);
+                        const includeAudio = this.exportAudio36 !== false && clips.length > 0;
+                        if (!window.VideoEncoder || !window.VideoFrame || (includeAudio && (!window.AudioEncoder || !window.AudioData)))
+                            throw Error('Offline encoding requires WebCodecs video' + (includeAudio ? ' and audio' : '') + ' support. Open in a compatible secure browser.');
+                        const mime = fmt === 'mp4' ? 'video/mp4' : 'video/webm';
+                        const videoConfig = { codec: fmt === 'mp4' ? 'avc1.420033' : 'vp8', width: w, height: h, bitrate: Math.max(1, +this.exportQuality || 8) * 1000000, framerate: fps, latencyMode: 'quality', ...(fmt === 'mp4' ? { avc: { format: 'avc' } } : {}) };
+                        const audioConfig = { codec: fmt === 'mp4' ? 'mp4a.40.2' : 'opus', sampleRate: 48000, numberOfChannels: 2, bitrate: 192000 };
+                        if (!(await VideoEncoder.isConfigSupported(videoConfig)).supported)
+                            throw Error('Selected video codec unavailable. Try the other format.');
+                        if (includeAudio && !(await AudioEncoder.isConfigSupported(audioConfig)).supported)
+                            throw Error('Selected audio codec unavailable. Try the other format.');
+                        this.exportMessage = 'Loading offline container writer…';
+                        this.refreshBindingsTD?.();
+                        const lib = await td37Muxer(fmt);
+                        check();
+                        let mixed = null;
+                        if (includeAudio) {
+                            const AC = window.AudioContext || window.webkitAudioContext;
+                            if (!AC || !window.OfflineAudioContext)
+                                throw Error('Audio mixing is unavailable in this browser.');
+                            audioCtx = new AC();
+                            await audioCtx.resume();
+                            const rate = 48000, length = Math.ceil(total / fps * rate);
+                            if (length > rate * 900)
+                                throw Error('Audio export exceeds the 15-minute memory limit.');
+                            const offline = new OfflineAudioContext(2, length, rate), cache = new Map();
+                            for (const o of clips) {
+                                check();
+                                const d = o.video22, speed = Number(d.speed) || 1;
+                                const src = await this.td36Source(d);
+                                if (!src)
+                                    throw Error('Relink audio source: ' + o.name);
+                                if (!cache.has(src)) {
+                                    this.exportMessage = 'Decoding source audio…';
+                                    this.refreshBindingsTD?.();
+                                    const response = await fetch(src);
+                                    if (!response.ok)
+                                        throw Error('Cannot read source audio: ' + o.name);
+                                    try {
+                                        cache.set(src, await audioCtx.decodeAudioData(await response.arrayBuffer()));
+                                    }
+                                    catch (e) {
+                                        throw Error('Cannot decode source audio for ' + o.name + '. Use a supported audio codec or explicitly disable source audio.');
+                                    }
+                                }
+                                const buffer = cache.get(src), start = Number(d.start) || 0, trim = Number(d.in) || 0, end = Number(d.out) || 0;
+                                for (let loop = 0; loop < loops; loop++) {
+                                    const from = Math.max(0, start), to = Math.min(frames / fps, start + (end - trim) / speed);
+                                    const offset = trim + (from - start) * speed, span = Math.min((to - from) * speed, buffer.duration - offset);
+                                    if (span <= 0)
+                                        continue;
+                                    const node = offline.createBufferSource(), gain = offline.createGain();
+                                    node.buffer = buffer;
+                                    node.playbackRate.value = speed;
+                                    gain.gain.value = Math.max(0, Number(d.volume ?? 1));
+                                    node.connect(gain).connect(offline.destination);
+                                    node.start(loop * frames / fps + from, offset, span);
+                                }
+                            }
+                            mixed = await offline.startRendering();
+                            check();
                         }
-                        check();
-                        rec.stop();
-                        let blob = await Promise.race([done,new Promise((_,reject)=>setTimeout(()=>reject(Error('Video encoder timed out')),30000))]);
-                        check();
-                        if (!blob.size)
-                            throw Error('Video encoder returned no data');
-                        this.saveExportResultRC(blob, `animation.${fmt}`, mime);
+                        const target = new lib.ArrayBufferTarget();
+                        const mux = new lib.Muxer({ target, video: { codec: fmt === 'mp4' ? 'avc' : 'V_VP8', width: w, height: h, frameRate: fps }, ...(mixed ? { audio: { codec: fmt === 'mp4' ? 'aac' : 'A_OPUS', numberOfChannels: 2, sampleRate: 48000 } } : {}), ...(fmt === 'mp4' ? { fastStart: 'in-memory' } : {}), firstTimestampBehavior: 'offset' });
+                        let ve, ae, failure;
+                        const guard = () => { check(); if (failure)
+                            throw failure; };
+                        try {
+                            ve = new VideoEncoder({ output: (chunk, meta) => { try {
+                                    mux.addVideoChunk(chunk, meta);
+                                }
+                                catch (e) {
+                                    failure = e;
+                                } }, error: e => { failure = e; } });
+                            ve.configure(videoConfig);
+                            for (let i = 0; i < total; i++) {
+                                guard();
+                                await paint((i % frames) / fps, true);
+                                guard();
+                                const timestamp = Math.round(i * 1e6 / fps), next = Math.round((i + 1) * 1e6 / fps);
+                                const frame = new VideoFrame(canvas, { timestamp, duration: next - timestamp });
+                                try {
+                                    ve.encode(frame, { keyFrame: i % Math.max(1, Math.round(fps * 2)) === 0 });
+                                }
+                                finally {
+                                    frame.close();
+                                }
+                                if (ve.encodeQueueSize >= 4)
+                                    await ve.flush();
+                                guard();
+                                progress(i + 1, total + (mixed ? Math.ceil(mixed.length / 1024) : 0));
+                                await pause();
+                            }
+                            await ve.flush();
+                            guard();
+                            if (mixed) {
+                                ae = new AudioEncoder({ output: (chunk, meta) => { try {
+                                        mux.addAudioChunk(chunk, meta);
+                                    }
+                                    catch (e) {
+                                        failure = e;
+                                    } }, error: e => { failure = e; } });
+                                ae.configure(audioConfig);
+                                for (let offset = 0; offset < mixed.length; offset += 1024) {
+                                    guard();
+                                    const n = Math.min(1024, mixed.length - offset), pcm = new Float32Array(n * 2);
+                                    pcm.set(mixed.getChannelData(0).subarray(offset, offset + n));
+                                    pcm.set(mixed.getChannelData(1).subarray(offset, offset + n), n);
+                                    const audio = new AudioData({ format: 'f32-planar', sampleRate: 48000, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(offset * 1e6 / 48000), data: pcm });
+                                    try {
+                                        ae.encode(audio);
+                                    }
+                                    finally {
+                                        audio.close();
+                                    }
+                                    if (ae.encodeQueueSize >= 8)
+                                        await ae.flush();
+                                    progress(total + Math.ceil((offset + n) / 1024), total + Math.ceil(mixed.length / 1024));
+                                    await pause();
+                                }
+                                await ae.flush();
+                                guard();
+                            }
+                            this.exportMessage = 'Finalizing container…';
+                            this.refreshBindingsTD?.();
+                            mux.finalize();
+                            guard();
+                            if (!target.buffer?.byteLength)
+                                throw Error('Encoder returned no data');
+                            this.saveExportResultRC(new Blob([target.buffer], { type: mime }), `animation.${fmt}`, mime);
+                        }
+                        finally {
+                            if (ve && ve.state !== 'closed')
+                                ve.close();
+                            if (ae && ae.state !== 'closed')
+                                ae.close();
+                        }
                     }
                 }
                 this.exportProgress = 100;
@@ -4463,8 +4878,15 @@ drawer = function () {
                 if (rec?.state === 'recording')
                     rec.stop();
                 stream?.getTracks().forEach(t => t.stop());
+                try {
+                    audioSource?.stop();
+                }
+                catch (e) { }
+                if (audioCtx)
+                    await audioCtx.close().catch(() => { });
                 this.exportBusy = false;
-                this.render(); this.refreshBindingsTD?.();
+                this.render();
+                this.refreshBindingsTD?.();
             }
         }
     });
@@ -4523,8 +4945,11 @@ function tdEffectBuild(ctx, f, e, prev, result) {
     const clamp = (n, min, max, def) => Number.isFinite(+n) ? Math.max(min, Math.min(max, +n)) : def;
     const v = clamp(e.amount, spec[2], spec[3], spec[1]), a = { in: prev, result }, N = (tag, attrs) => ctx.node(tag, attrs), add = (tag, attrs) => { let n = N(tag, attrs); f.append(n); return n; }, sub = (suffix) => result + '-' + suffix;
     const color = /^#[0-9a-f]{6}$/i.test(e.color) ? e.color : '#000000', opacity = clamp(e.opacity, 0, 1, .7), x = clamp(e.x, -100, 100, 5), y = clamp(e.y, -100, 100, 5);
-    const rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255), matrix = values => add('feColorMatrix', { ...a, type: 'matrix', values: values.join(' ') }), transfer = attrs => { let n = add('feComponentTransfer', a); for (let c of ['R', 'G', 'B'])
-        n.append(N('feFunc' + c, attrs)); };
+    const rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255), matrix = values => add('feColorMatrix', { ...a, type: 'matrix', values: values.join(' ') }), transfer = attrs => {
+        let n = add('feComponentTransfer', a);
+        for (let c of ['R', 'G', 'B'])
+            n.append(N('feFunc' + c, attrs));
+    };
     switch (e.kind) {
         case 'blur':
             add('feGaussianBlur', { ...a, stdDeviation: v });
@@ -4834,12 +5259,13 @@ function tdAfter429(a, o) {
     if (a.autoKey && !a.drawingMode)
         a.writeKey(o);
 }
-const tdPropertyFields429 = ['attrs', 'mods81', 'corners81', 'round81', 'param85', 'paints45', 'effects45', 'blend45'];
+const tdPropertyFields429 = ['attrs', 'mods81', 'corners81', 'round81', 'param85', 'paints45', 'effects45', 'blend45', 'data21'];
 function tdSnapshot429(o) {
     let p = {};
     for (let k of tdPropertyFields429)
         if (o[k] !== undefined)
             p[k] = JSON.parse(JSON.stringify(o[k]));
+    p.data21 = o.data21 ? JSON.parse(JSON.stringify(o.data21)) : null;
     if (p.mods81)
         for (let m of p.mods81)
             if (['shatter', 'explode'].includes(m.kind)) {
@@ -4868,7 +5294,7 @@ drawer = function () {
             if (o.type === 'path' && o.keys.some(k => k.d))
                 p.attrs = { ...p.attrs, d: pose.call(this, o, t).attrs.d };
         }
-        return tdFollowFP(this,o,p,t??this.time??0,(q,at)=>pose.call(this,q,at));
+        return tdFollowFP(this, o, p, t ?? this.time ?? 0, (q, at) => pose.call(this, q, at));
     };
     let play = a.play;
     a.play = function () {
@@ -4894,86 +5320,111 @@ drawer = function () {
     return a;
 };
 /* 0.4.38 artboard controls and safe imported path editing */
-function tdNormalize438(d) { if (!d)
-    return null; if (tdSegments(d))
-    return d; let tokens = d.match(/[a-df-zA-DF-Z]|[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][-+]?\d+)?/g) || [], i = 0, cmd = '', x = 0, y = 0, sx = 0, sy = 0, out = [], prev = '', cx = 0, cy = 0; while (i < tokens.length) {
-    if (/^[a-z]$/i.test(tokens[i]))
-        cmd = tokens[i++];
-    let k = cmd.toUpperCase(), rel = cmd !== k, n = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2, Z: 0 }[k];
-    if (n === undefined || i + n > tokens.length)
+function tdNormalize438(d) {
+    if (!d)
         return null;
-    let v = tokens.slice(i, i + n).map(Number);
-    if (v.some(z => !Number.isFinite(z)))
-        return null;
-    i += n;
-    let X = j => v[j] + (rel ? x : 0), Y = j => v[j] + (rel ? y : 0), a;
-    if (k === 'Z') {
-        out.push('Z');
-        x = sx;
-        y = sy;
-        cmd = '';
+    if (tdSegments(d))
+        return d;
+    let tokens = d.match(/[a-df-zA-DF-Z]|[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][-+]?\d+)?/g) || [], i = 0, cmd = '', x = 0, y = 0, sx = 0, sy = 0, out = [], prev = '', cx = 0, cy = 0;
+    while (i < tokens.length) {
+        if (/^[a-z]$/i.test(tokens[i]))
+            cmd = tokens[i++];
+        let k = cmd.toUpperCase(), rel = cmd !== k, n = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2, Z: 0 }[k];
+        if (n === undefined || i + n > tokens.length)
+            return null;
+        let v = tokens.slice(i, i + n).map(Number);
+        if (v.some(z => !Number.isFinite(z)))
+            return null;
+        i += n;
+        let X = j => v[j] + (rel ? x : 0), Y = j => v[j] + (rel ? y : 0), a;
+        if (k === 'Z') {
+            out.push('Z');
+            x = sx;
+            y = sy;
+            cmd = '';
+            prev = k;
+            continue;
+        }
+        if (k === 'M' || k === 'L') {
+            a = [X(0), Y(1)];
+            if (k === 'M') {
+                sx = a[0];
+                sy = a[1];
+                cmd = rel ? 'l' : 'L';
+            }
+            out.push(k + ' ' + a.join(' '));
+        }
+        else if (k === 'H' || k === 'V') {
+            a = k === 'H' ? [X(0), y] : [x, Y(0)];
+            out.push('L ' + a.join(' '));
+        }
+        else if (k === 'C' || k === 'S') {
+            a = k === 'C' ? [X(0), Y(1), X(2), Y(3), X(4), Y(5)] : [(['C', 'S'].includes(prev) ? 2 * x - cx : x), (['C', 'S'].includes(prev) ? 2 * y - cy : y), X(0), Y(1), X(2), Y(3)];
+            cx = a[2];
+            cy = a[3];
+            out.push('C ' + a.join(' '));
+        }
+        else {
+            let q = k === 'Q' ? [X(0), Y(1)] : [['Q', 'T'].includes(prev) ? 2 * x - cx : x, ['Q', 'T'].includes(prev) ? 2 * y - cy : y], end = k === 'Q' ? [X(2), Y(3)] : [X(0), Y(1)];
+            cx = q[0];
+            cy = q[1];
+            a = [x + (q[0] - x) * 2 / 3, y + (q[1] - y) * 2 / 3, end[0] + (q[0] - end[0]) * 2 / 3, end[1] + (q[1] - end[1]) * 2 / 3, ...end];
+            out.push('C ' + a.join(' '));
+        }
+        x = a.at(-2);
+        y = a.at(-1);
         prev = k;
-        continue;
     }
-    if (k === 'M' || k === 'L') {
-        a = [X(0), Y(1)];
-        if (k === 'M') {
-            sx = a[0];
-            sy = a[1];
-            cmd = rel ? 'l' : 'L';
-        }
-        out.push(k + ' ' + a.join(' '));
-    }
-    else if (k === 'H' || k === 'V') {
-        a = k === 'H' ? [X(0), y] : [x, Y(0)];
-        out.push('L ' + a.join(' '));
-    }
-    else if (k === 'C' || k === 'S') {
-        a = k === 'C' ? [X(0), Y(1), X(2), Y(3), X(4), Y(5)] : [(['C', 'S'].includes(prev) ? 2 * x - cx : x), (['C', 'S'].includes(prev) ? 2 * y - cy : y), X(0), Y(1), X(2), Y(3)];
-        cx = a[2];
-        cy = a[3];
-        out.push('C ' + a.join(' '));
-    }
-    else {
-        let q = k === 'Q' ? [X(0), Y(1)] : [['Q', 'T'].includes(prev) ? 2 * x - cx : x, ['Q', 'T'].includes(prev) ? 2 * y - cy : y], end = k === 'Q' ? [X(2), Y(3)] : [X(0), Y(1)];
-        cx = q[0];
-        cy = q[1];
-        a = [x + (q[0] - x) * 2 / 3, y + (q[1] - y) * 2 / 3, end[0] + (q[0] - end[0]) * 2 / 3, end[1] + (q[1] - end[1]) * 2 / 3, ...end];
-        out.push('C ' + a.join(' '));
-    }
-    x = a.at(-2);
-    y = a.at(-1);
-    prev = k;
-} let result = out.join(' '); return tdSegments(result) ? result : null; }
+    let result = out.join(' ');
+    return tdSegments(result) ? result : null;
+}
 const tdDrawer438 = drawer;
-drawer = function () { let a = tdDrawer438(); Object.assign(a, { canvasX438: 0, canvasY438: 0, canvasColor438: '#ffffff', canvasAlpha438: 1, canvasClip438: false, canvasRatio438: false, canvasSet438(k, v) { if (k === 'canvasW' || k === 'canvasH') {
-        v = Math.round(+v);
-        if (!Number.isFinite(v) || v < 1 || v > 32768)
-            return;
-        this.commit();
-        let other = k === 'canvasW' ? 'canvasH' : 'canvasW';
-        if (this.canvasRatio438)
-            this[other] = Math.max(1, Math.min(32768, Math.round(this[other] * v / this[k])));
-        this[k] = v;
-        this.infinite = false;
-        this.fitCanvas();
-    }
-    else {
-        this.commit();
-        this[k] = v;
-        this.render();
-    } }, canvasCrop438(selection) { let art = this.$refs.art, svg = this.$refs.svg; if (!art || !svg)
-        return; let nodes = selection ? this.selected.map(id => art.querySelector(`[data-id="${id}"]`)).filter(Boolean) : Array.from(art.children).filter(n => n.hasAttribute('data-id') && n.getAttribute('display') !== 'none'); let pts = []; for (let n of nodes) {
-        try {
-            let b = n.getBBox(), m = svg.getScreenCTM().inverse().multiply(n.getScreenCTM());
-            for (let x of [b.x, b.x + b.width])
-                for (let y of [b.y, b.y + b.height])
-                    pts.push(new DOMPoint(x, y).matrixTransform(m));
-        }
-        catch { }
-    } if (!pts.length)
-        return; let x = Math.floor(Math.min(...pts.map(p => p.x))), y = Math.floor(Math.min(...pts.map(p => p.y))), w = Math.ceil(Math.max(...pts.map(p => p.x))) - x, h = Math.ceil(Math.max(...pts.map(p => p.y))) - y; if (w < 1 || h < 1 || w > 32768 || h > 32768)
-        return; this.commit(); Object.assign(this, { canvasX438: x, canvasY438: y, canvasW: w, canvasH: h, infinite: false }); this.fitCanvas(); } }); return a; };
+drawer = function () {
+    let a = tdDrawer438();
+    Object.assign(a, { canvasX438: 0, canvasY438: 0, canvasColor438: '#ffffff', canvasAlpha438: 1, canvasClip438: false, canvasRatio438: false, canvasSet438(k, v) {
+            if (k === 'canvasW' || k === 'canvasH') {
+                v = Math.round(+v);
+                if (!Number.isFinite(v) || v < 1 || v > 32768)
+                    return;
+                this.commit();
+                let other = k === 'canvasW' ? 'canvasH' : 'canvasW';
+                if (this.canvasRatio438)
+                    this[other] = Math.max(1, Math.min(32768, Math.round(this[other] * v / this[k])));
+                this[k] = v;
+                this.infinite = false;
+                this.fitCanvas();
+            }
+            else {
+                this.commit();
+                this[k] = v;
+                this.render();
+            }
+        }, canvasCrop438(selection) {
+            let art = this.$refs.art, svg = this.$refs.svg;
+            if (!art || !svg)
+                return;
+            let nodes = selection ? this.selected.map(id => art.querySelector(`[data-id="${id}"]`)).filter(Boolean) : Array.from(art.children).filter(n => n.hasAttribute('data-id') && n.getAttribute('display') !== 'none');
+            let pts = [];
+            for (let n of nodes) {
+                try {
+                    let b = n.getBBox(), m = svg.getScreenCTM().inverse().multiply(n.getScreenCTM());
+                    for (let x of [b.x, b.x + b.width])
+                        for (let y of [b.y, b.y + b.height])
+                            pts.push(new DOMPoint(x, y).matrixTransform(m));
+                }
+                catch { }
+            }
+            if (!pts.length)
+                return;
+            let x = Math.floor(Math.min(...pts.map(p => p.x))), y = Math.floor(Math.min(...pts.map(p => p.y))), w = Math.ceil(Math.max(...pts.map(p => p.x))) - x, h = Math.ceil(Math.max(...pts.map(p => p.y))) - y;
+            if (w < 1 || h < 1 || w > 32768 || h > 32768)
+                return;
+            this.commit();
+            Object.assign(this, { canvasX438: x, canvasY438: y, canvasW: w, canvasH: h, infinite: false });
+            this.fitCanvas();
+        } });
+    return a;
+};
 (function () {
     function boot() {
         const root = document.querySelector('[data-touchdrawer]');
@@ -4983,6 +5434,27 @@ drawer = function () { let a = tdDrawer438(); Object.assign(a, { canvasX438: 0, 
         root.dataset.tdReady = 'true';
         const state = drawer();
         window.touchDrawer = state;
+        state.keys29 = false;
+        state.timelineRows30 = function () { const rows = this.timelineItems(); if (this.keys29 || this.drawingMode)
+            return rows; const seen = new Set(); return rows.filter(o => { if (!o.video22)
+            return true; const k = o.video22.assetId || o.video22.src || o.id; if (seen.has(k))
+            return false; seen.add(k); return true; }); };
+        state.toggleLock34 = function (o) { this.commit(); const v = !o.locked; for (const x of o.video22 ? this.rowClips30(o) : [o])
+            x.locked = v; this.render(); };
+        state.toggleTrack33 = function (o, audio) { if (this.isLocked(o))
+            return; this.commit(); if (o.video22) {
+            const k = audio ? 'mute' : 'hideVideo33', v = !o.video22[k];
+            for (const clip of this.rowClips30(o)) {
+                if (!this.isLocked(clip))
+                    clip.video22[k] = v;
+            }
+        }
+        else
+            o.hidden = !o.hidden; this.render(); };
+        state.rowClips30 = function (o) { if (!o.video22)
+            return []; if (this.keys29)
+            return [o]; const k = o.video22.assetId || o.video22.src || o.id; return this.timelineItems().filter(x => x.video22 && (x.video22.assetId || x.video22.src || x.id) === k); };
+        state.clipName30 = function (o) { const clips = this.rowClips30(o).slice().sort((a, b) => a.video22.start - b.video22.start); return 'Clip ' + String(clips.indexOf(o) + 1).padStart(2, '0'); };
         state.$refs = {};
         root.querySelectorAll('[x-ref]').forEach(n => state.$refs[n.getAttribute('x-ref')] = n);
         state.$nextTick = fn => fn();
@@ -5096,10 +5568,12 @@ drawer = function () { let a = tdDrawer438(); Object.assign(a, { canvasX438: 0, 
                     let update = () => { scope[v] = n.type === "checkbox" ? n.checked : numeric ? +n.value : n.value; schedule(); };
                     n.addEventListener('input', update);
                     n.addEventListener('change', update, true);
-                    list.push(() => { if (n.type === 'checkbox')
-                        n.checked = !!scope[v];
-                    else if (document.activeElement !== n)
-                        n.value = scope[v] ?? ''; });
+                    list.push(() => {
+                        if (n.type === 'checkbox')
+                            n.checked = !!scope[v];
+                        else if (document.activeElement !== n)
+                            n.value = scope[v] ?? '';
+                    });
                 }
             }
             [...n.children].forEach(c => bind(c, scope, list));
@@ -5311,10 +5785,26 @@ drawer = function () { let a = tdDrawer438(); Object.assign(a, { canvasX438: 0, 
     let last47 = '', gesture49 = false;
     window.tdSharedColor = sharedColor441;
     let canvasPicker439 = null, canvasSig439 = '';
-    function refreshCanvas439(a) { let host = document.querySelector('[data-canvas-picker439]'); if (!host || !host.getClientRects().length || gesture49)
-        return; let sig = a.canvasColor438; if (canvasPicker439 === host && canvasSig439 === sig)
-        return; canvasPicker439 = host; canvasSig439 = sig; host.replaceChildren(); let r = document.createElement('div'); host.append(r); let box = tdCanvasColor439(r, sig, v => { a.canvasColor438 = v.slice(0, 7); if (v.length === 9)
-        a.canvasAlpha438 = parseInt(v.slice(7), 16) / 255; canvasSig439 = a.canvasColor438; }); box.querySelector('.alpha51')?.remove(); }
+    function refreshCanvas439(a) {
+        let host = document.querySelector('[data-canvas-picker439]');
+        if (!host || !host.getClientRects().length || gesture49)
+            return;
+        let sig = a.canvasColor438;
+        if (canvasPicker439 === host && canvasSig439 === sig)
+            return;
+        canvasPicker439 = host;
+        canvasSig439 = sig;
+        host.replaceChildren();
+        let r = document.createElement('div');
+        host.append(r);
+        let box = tdCanvasColor439(r, sig, v => {
+            a.canvasColor438 = v.slice(0, 7);
+            if (v.length === 9)
+                a.canvasAlpha438 = parseInt(v.slice(7), 16) / 255;
+            canvasSig439 = a.canvasColor438;
+        });
+        box.querySelector('.alpha51')?.remove();
+    }
     function sharedColor441(a, r, value, fn, canvasMode = false, previewFn = null) {
         r.classList.add('paint-color49');
         let head = document.createElement('div'), box = document.createElement('div'), sw = document.createElement('button'), code = document.createElement('span');
@@ -5349,8 +5839,13 @@ drawer = function () { let a = tdDrawer438(); Object.assign(a, { canvasX438: 0, 
             label.remove();
         function hex() { return '#' + rgba.slice(0, rgba[3] === 255 ? 3 : 4).map(x => x.toString(16).padStart(2, '0')).join(''); }
         function sync() { let v = hex(); sw.style.background = v; code.textContent = text.value = v; alpha.value = Math.round(rgba[3] / 255 * 100); percent.textContent = alpha.value + '%'; alpha.style.setProperty('--rgb', hex().slice(0, 7)); }
-        function apply() { sync(); fn(hex()); a.render(); if (previewFn)
-            previewFn(); }
+        function apply() {
+            sync();
+            fn(hex());
+            a.render();
+            if (previewFn)
+                previewFn();
+        }
         function pick(e) { let b = spectrum.getBoundingClientRect(), h = Math.max(0, Math.min(.999999, (e.clientX - b.left) / b.width)) * 360, l = 1 - Math.max(0, Math.min(1, (e.clientY - b.top) / b.height)); cursor.style.left = h / 3.6 + '%'; cursor.style.top = (1 - l) * 100 + '%'; let q = 1 - Math.abs(2 * l - 1), z = q * (1 - Math.abs((h / 60) % 2 - 1)), m = l - q / 2; let rgb = h < 60 ? [q, z, 0] : h < 120 ? [z, q, 0] : h < 180 ? [0, q, z] : h < 240 ? [0, z, q] : h < 300 ? [z, 0, q] : [q, 0, z]; rgba.splice(0, 3, ...rgb.map(x => Math.round((x + m) * 255))); apply(); }
         spectrum.onpointerdown = e => { e.preventDefault(); e.stopPropagation(); gesture49 = true; a.commit(); spectrum.setPointerCapture(e.pointerId); pick(e); };
         spectrum.onpointermove = e => {
@@ -5374,68 +5869,113 @@ drawer = function () { let a = tdDrawer438(); Object.assign(a, { canvasX438: 0, 
         let eye = document.createElement('button');
         eye.type = 'button';
         eye.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="m14 5 5 5M4 20l5-1L20 8a3 3 0 0 0-4-4L5 15z"/></svg> Eyedropper';
-        eye.onclick = () => { if (window.tdCancelEye442) {
-            window.tdCancelEye442();
-            return;
-        } let svg = a.$refs.svg, stage = svg.parentElement, layer = document.createElement('div'), hint = document.createElement('button'); layer.className = 'eye-layer442'; hint.className = 'eye-hint442'; hint.textContent = 'Tap artwork to sample · Cancel'; hint.type = 'button'; layer.append(hint); stage.append(layer); gesture49 = true; let busy = false; function close() { layer.remove(); gesture49 = false; window.tdCancelEye442 = null; document.removeEventListener('keydown', escape); document.removeEventListener('pointerdown', outside, true); } function escape(e) { if (e.key === 'Escape')
-            close(); } function outside(e) { if (!layer.contains(e.target))
-            close(); } window.tdCancelEye442 = close; document.addEventListener('keydown', escape); setTimeout(() => { if (layer.isConnected)
-            document.addEventListener('pointerdown', outside, true); }, 0); hint.onclick = close; layer.addEventListener('pointerdown', async (e) => { if (e.target === hint || busy)
-            return; e.preventDefault(); e.stopPropagation(); busy = true; try {
-            let rect = svg.getBoundingClientRect(), x = e.clientX - rect.left, y = e.clientY - rect.top;
-            if (x < 0 || y < 0 || x >= rect.width || y >= rect.height)
-                throw Error('Outside canvas');
-            let copy = svg.cloneNode(true);
-            copy.querySelectorAll('[x-ref="overlay"], [data-selection-overlay]').forEach(n => n.remove());
-            copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-            copy.setAttribute('width', rect.width);
-            copy.setAttribute('height', rect.height);
-            copy.style.cssText = '';
-            let url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(copy)], { type: 'image/svg+xml' }));
-            try {
-                let img = new Image();
-                await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; img.src = url; });
-                let sample = document.createElement('canvas');
-                sample.width = sample.height = 1;
-                let cx = sample.getContext('2d', { willReadFrequently: true });
-                cx.drawImage(img, -x, -y, rect.width, rect.height);
-                let pixel = cx.getImageData(0, 0, 1, 1).data;
-                if (!pixel[3])
-                    throw Error('Transparent pixel');
-                if (!layer.isConnected)
+        eye.onclick = () => {
+            if (window.tdCancelEye442) {
+                window.tdCancelEye442();
+                return;
+            }
+            let svg = a.$refs.svg, stage = svg.parentElement, layer = document.createElement('div'), hint = document.createElement('button');
+            layer.className = 'eye-layer442';
+            hint.className = 'eye-hint442';
+            hint.textContent = 'Tap artwork to sample · Cancel';
+            hint.type = 'button';
+            layer.append(hint);
+            stage.append(layer);
+            gesture49 = true;
+            let busy = false;
+            function close() { layer.remove(); gesture49 = false; window.tdCancelEye442 = null; document.removeEventListener('keydown', escape); document.removeEventListener('pointerdown', outside, true); }
+            function escape(e) {
+                if (e.key === 'Escape')
+                    close();
+            }
+            function outside(e) {
+                if (!layer.contains(e.target))
+                    close();
+            }
+            window.tdCancelEye442 = close;
+            document.addEventListener('keydown', escape);
+            setTimeout(() => {
+                if (layer.isConnected)
+                    document.addEventListener('pointerdown', outside, true);
+            }, 0);
+            hint.onclick = close;
+            layer.addEventListener('pointerdown', async (e) => {
+                if (e.target === hint || busy)
                     return;
-                a.commit();
-                rgba = [pixel[0], pixel[1], pixel[2], rgba[3]];
-                apply();
-                close();
-            }
-            finally {
-                URL.revokeObjectURL(url);
-            }
-        }
-        catch (err) {
-            if (layer.isConnected) {
-                hint.textContent = 'Cannot sample this pixel · Cancel';
-                busy = false;
-            }
-        } }); };
+                e.preventDefault();
+                e.stopPropagation();
+                busy = true;
+                try {
+                    let rect = svg.getBoundingClientRect(), x = e.clientX - rect.left, y = e.clientY - rect.top;
+                    if (x < 0 || y < 0 || x >= rect.width || y >= rect.height)
+                        throw Error('Outside canvas');
+                    let copy = svg.cloneNode(true);
+                    copy.querySelectorAll('[x-ref="overlay"], [data-selection-overlay]').forEach(n => n.remove());
+                    copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+                    copy.setAttribute('width', rect.width);
+                    copy.setAttribute('height', rect.height);
+                    copy.style.cssText = '';
+                    let url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(copy)], { type: 'image/svg+xml' }));
+                    try {
+                        let img = new Image();
+                        await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; img.src = url; });
+                        let sample = document.createElement('canvas');
+                        sample.width = sample.height = 1;
+                        let cx = sample.getContext('2d', { willReadFrequently: true });
+                        cx.drawImage(img, -x, -y, rect.width, rect.height);
+                        let pixel = cx.getImageData(0, 0, 1, 1).data;
+                        if (!pixel[3])
+                            throw Error('Transparent pixel');
+                        if (!layer.isConnected)
+                            return;
+                        a.commit();
+                        rgba = [pixel[0], pixel[1], pixel[2], rgba[3]];
+                        apply();
+                        close();
+                    }
+                    finally {
+                        URL.revokeObjectURL(url);
+                    }
+                }
+                catch (err) {
+                    if (layer.isConnected) {
+                        hint.textContent = 'Cannot sample this pixel · Cancel';
+                        busy = false;
+                    }
+                }
+            });
+        };
         tools.append(eye);
         box.append(tools);
         let strip = document.createElement('div');
         strip.className = 'swatches51 picker-swatches441';
         box.append(strip);
-        function swatches() { strip.replaceChildren(); let add = document.createElement('button'); add.type = 'button'; add.textContent = '+'; add.title = 'Save current color'; add.setAttribute('aria-label', add.title); add.onclick = () => { let v = hex(); if (!palette.includes(v)) {
-            palette.push(v);
-            persist();
-        } swatches(); }; strip.append(add); for (let v of palette.filter(x => typeof x === 'string' && CSS.supports('color', x))) {
-            let b = document.createElement('button');
-            b.type = 'button';
-            b.style.background = v;
-            b.title = v;
-            b.setAttribute('aria-label', 'Use ' + v);
-            b.onclick = () => { a.commit(); rgba = parse(v); apply(); };
-            strip.append(b);
-        } }
+        function swatches() {
+            strip.replaceChildren();
+            let add = document.createElement('button');
+            add.type = 'button';
+            add.textContent = '+';
+            add.title = 'Save current color';
+            add.setAttribute('aria-label', add.title);
+            add.onclick = () => {
+                let v = hex();
+                if (!palette.includes(v)) {
+                    palette.push(v);
+                    persist();
+                }
+                swatches();
+            };
+            strip.append(add);
+            for (let v of palette.filter(x => typeof x === 'string' && CSS.supports('color', x))) {
+                let b = document.createElement('button');
+                b.type = 'button';
+                b.style.background = v;
+                b.title = v;
+                b.setAttribute('aria-label', 'Use ' + v);
+                b.onclick = () => { a.commit(); rgba = parse(v); apply(); };
+                strip.append(b);
+            }
+        }
         swatches();
         return box;
     }
@@ -5486,8 +6026,13 @@ drawer = function () { let a = tdDrawer438(); Object.assign(a, { canvasX438: 0, 
         function change(fn) { a.commit(); fn(); a.render(); redraw47(); }
         let fieldHost = body;
         function row(label) { let r = document.createElement('label'); r.textContent = label; fieldHost.append(r); return r; }
-        function colorControl(r, value, fn) { return sharedColor441(a, r, value, fn, false, () => { let preview = body.querySelector('.gradient45'); if (preview && o?.paints45?.[channel])
-            preview.style.background = paintPreview(o.paints45[channel]); }); }
+        function colorControl(r, value, fn) {
+            return sharedColor441(a, r, value, fn, false, () => {
+                let preview = body.querySelector('.gradient45');
+                if (preview && o?.paints45?.[channel])
+                    preview.style.background = paintPreview(o.paints45[channel]);
+            });
+        }
         function field(label, type, value, fn, opts = {}) {
             let r = row(label);
             r.dataset.field = label;
@@ -5753,8 +6298,11 @@ drawer = function () { let a = tdDrawer438(); Object.assign(a, { canvasX438: 0, 
             body.append(gallery);
             for (const [k, spec] of Object.entries(tdEffectCatalog)) {
                 const preset = { kind: k, enabled: true, amount: spec[1], x: 5, y: k === 'directional' ? 0 : 5, color: ['glow', 'innerGlow', 'tint'].includes(k) ? '#c084fc' : '#000000', color2: '#ffffff', opacity: .7 };
-                let b = btn(gallery, '', () => change(() => { (o.effects45 ??= []).push({ ...preset }); if (a.autoKey && a.mode === 'animate')
-                    a.writeKey(o); }));
+                let b = btn(gallery, '', () => change(() => {
+                    (o.effects45 ??= []).push({ ...preset });
+                    if (a.autoKey && a.mode === 'animate')
+                        a.writeKey(o);
+                }));
                 let art = document.createElement('span');
                 art.className = 'effect-art51';
                 let svg = a.node('svg', { viewBox: '0 0 64 48', 'aria-hidden': 'true' }), id = 'tdfx-preview-' + k + '-' + (host47.dataset.fxPreviewId ||= Math.random().toString(36).slice(2)), defs = a.node('defs'), f = a.node('filter', { id, x: '-100%', y: '-100%', width: '300%', height: '300%', 'color-interpolation-filters': 'sRGB' });
@@ -5783,8 +6331,10 @@ drawer = function () { let a = tdDrawer438(); Object.assign(a, { canvasX438: 0, 
                 let tools = document.createElement('div');
                 tools.className = 'fxTools';
                 card.append(tools);
-                let key = () => { if (a.autoKey && a.mode === 'animate')
-                    a.writeKey(o); };
+                let key = () => {
+                    if (a.autoKey && a.mode === 'animate')
+                        a.writeKey(o);
+                };
                 let update = (k, v) => { e[k] = v; key(); };
                 function action(label, path, fn, disabled = false) { let b = btn(tools, '', fn); b.title = label; b.setAttribute('aria-label', label); b.disabled = disabled; b.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="' + path + '"/></svg>'; return b; }
                 action(e.enabled ? 'Disable effect' : 'Enable effect', e.enabled ? 'M2 12Q12 0 22 12Q12 24 2 12Z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0' : 'M3 3l18 18 M2 12Q12 0 22 12Q12 24 2 12Z', () => change(() => update('enabled', !e.enabled)));
@@ -5801,10 +6351,14 @@ drawer = function () { let a = tdDrawer438(); Object.assign(a, { canvasX438: 0, 
                         field(k, 'number', e[k], v => update(k, v));
                 if (e.kind === 'directional')
                     field('Vertical blur', 'number', e.y || 0, v => update('y', v), { min: 0, max: 50 });
-                action('Move up', 'M12 19V5m-6 6 6-6 6 6', () => { if (i)
-                    change(() => { [o.effects45[i - 1], o.effects45[i]] = [e, o.effects45[i - 1]]; key(); }); }, !i);
-                action('Move down', 'M12 5v14m-6-6 6 6 6-6', () => { if (i < o.effects45.length - 1)
-                    change(() => { [o.effects45[i + 1], o.effects45[i]] = [e, o.effects45[i + 1]]; key(); }); }, i === o.effects45.length - 1);
+                action('Move up', 'M12 19V5m-6 6 6-6 6 6', () => {
+                    if (i)
+                        change(() => { [o.effects45[i - 1], o.effects45[i]] = [e, o.effects45[i - 1]]; key(); });
+                }, !i);
+                action('Move down', 'M12 5v14m-6-6 6 6 6-6', () => {
+                    if (i < o.effects45.length - 1)
+                        change(() => { [o.effects45[i + 1], o.effects45[i]] = [e, o.effects45[i + 1]]; key(); });
+                }, i === o.effects45.length - 1);
                 action('Duplicate effect', 'M8 8h12v12H8z M4 16V4h12', () => change(() => { o.effects45.splice(i + 1, 0, a.clone(e)); key(); }));
                 action('Remove effect', 'M4 6h16 M9 6V3h6v3 M6 6l1 15h10l1-15', () => change(() => { o.effects45.splice(i, 1); key(); }));
                 fieldHost = body;
@@ -6419,12 +6973,32 @@ function arrange54(a, axis, mode) {
             let n = document.createElement('audio');
             n.preload = 'metadata';
             n.onloadedmetadata = async () => {
-                let duration=n.duration;
-                if(!Number.isFinite(duration)) { let ac;try{ac=new (window.AudioContext||window.webkitAudioContext)();duration=(await ac.decodeAudioData(await (await fetch(url)).arrayBuffer())).duration;}catch{msg.textContent='Cannot determine audio duration';return;}finally{ac?.close();} }
-                if(!(duration>0))return;
-                a.commit();const c=freeLane({id:a.id(),name,kind,url,credit,start:a.time,trim:0,length:duration,volume:1,mute:false,opacity:.5,visible:true,track:0},a.media69);a.media69.push(c);a.duration=Math.max(a.duration,endOf(c));draw();a.render();
+                let duration = n.duration;
+                if (!Number.isFinite(duration)) {
+                    let ac;
+                    try {
+                        ac = new (window.AudioContext || window.webkitAudioContext)();
+                        duration = (await ac.decodeAudioData(await (await fetch(url)).arrayBuffer())).duration;
+                    }
+                    catch {
+                        msg.textContent = 'Cannot determine audio duration';
+                        return;
+                    }
+                    finally {
+                        ac?.close();
+                    }
+                }
+                if (!(duration > 0))
+                    return;
+                a.commit();
+                const c = freeLane({ id: a.id(), name, kind, url, credit, start: a.time, trim: 0, length: duration, volume: 1, mute: false, opacity: .5, visible: true, track: 0 }, a.media69);
+                a.media69.push(c);
+                a.duration = Math.max(a.duration, endOf(c));
+                draw();
+                a.render();
             };
-            n.onerror=()=>msg.textContent='Unsupported media format';n.src=url;
+            n.onerror = () => msg.textContent = 'Unsupported media format';
+            n.src = url;
         }
         let title = el('h3', 'Media', host), actions = el('div', '', host);
         actions.className = 'media-actions69';
@@ -6435,6 +7009,11 @@ function arrange54(a, axis, mode) {
         input.hidden = true;
         const importMediaButton = button(actions, 'Import media', () => input.click());
         input.onchange = async () => {
+            if (active74 === 'Video') {
+                await a.importVideo22({ target: input });
+                draw();
+                return;
+            }
             for (let f of input.files) {
                 try {
                     await add(await read(f), f.name, f.type.split('/')[0]);
@@ -6445,7 +7024,7 @@ function arrange54(a, axis, mode) {
             }
             input.value = '';
         };
-        let msg = el('small', 'Import images, SVG artwork and audio.', host), list = el('div', '', host), search = el('details', '', host);
+        let msg = el('small', 'Import images, video, SVG artwork and audio.', host), list = el('div', '', host), search = el('details', '', host);
         el('summary', 'Search online assets', search);
         let query = el('input', '', search);
         query.placeholder = 'Search assets';
@@ -6453,7 +7032,7 @@ function arrange54(a, axis, mode) {
         query.type = 'search';
         query.setAttribute('autocapitalize', 'none');
         let kind = el('select', '', search);
-        for (let k of ['Images', 'SVG icons', 'SVG artwork', 'SVG animations', 'Audio'])
+        for (let k of ['Images', 'Video', 'SVG icons', 'SVG artwork', 'SVG animations', 'Audio'])
             el('option', k, kind);
         let results = el('div', '', search);
         results.className = 'asset-results73';
@@ -6476,6 +7055,15 @@ function arrange54(a, axis, mode) {
                         throw Error('Search unavailable');
                     let d = await r.json();
                     rows = d.icons.map(id => ({ name: id, url: 'https://api.iconify.design/' + id.replace(':', '/') + '.svg', kind: 'svg', credit: 'Iconify: ' + id }));
+                }
+                else if (kind.value === 'Video') {
+                    const u = new URL('https://commons.wikimedia.org/w/api.php');
+                    u.search = new URLSearchParams({ origin: '*', action: 'query', generator: 'search', gsrsearch: q + ' filetype:video', gsrnamespace: '6', gsrlimit: '24', prop: 'imageinfo', iiprop: 'url|mime|extmetadata', iiurlwidth: '320', format: 'json' });
+                    const r = await fetch(u);
+                    if (!r.ok)
+                        throw Error('Wikimedia video search unavailable');
+                    const d = await r.json();
+                    rows = Object.values(d.query?.pages || {}).flatMap(x => { const i = x.imageinfo?.[0]; return i?.url && i.mime?.startsWith('video/') ? [{ name: x.title.replace(/^File:/, ''), url: i.url, thumb: i.thumburl, kind: 'video', mime: i.mime, credit: ['Wikimedia Commons', i.extmetadata?.LicenseShortName?.value || 'Check license', i.descriptionurl].join(' · ') }] : []; });
                 }
                 else if (['SVG artwork', 'SVG animations'].includes(kind.value)) {
                     let u = new URL('https://commons.wikimedia.org/w/api.php');
@@ -6546,6 +7134,21 @@ function arrange54(a, axis, mode) {
                     el('strong', x.name || 'Untitled asset', info);
                     let credit = el('small', x.credit.split(' · ').filter(v => !v.startsWith('http')).join(' · '), info);
                     credit.title = x.credit;
+                    const source = x.credit.split(' · ').find(v => v.startsWith('https://'));
+                    if (source) {
+                        const link = el('a', 'Source / license', info);
+                        link.href = source;
+                        link.target = '_blank';
+                        link.rel = 'noopener noreferrer';
+                    }
+                    if (x.kind === 'video') {
+                        const v = el('video', '', row);
+                        v.controls = true;
+                        v.preload = 'none';
+                        v.playsInline = true;
+                        v.src = x.url;
+                        v.style.cssText = 'width:100%;max-height:140px';
+                    }
                     if (x.kind === 'audio') {
                         let audio = el('audio', '', row);
                         audio.controls = false;
@@ -6583,7 +7186,14 @@ function arrange54(a, axis, mode) {
                             if (!r.ok)
                                 throw Error('Download failed');
                             let blob = await r.blob();
-                            if (x.kind === 'svg') {
+                            if (x.kind === 'video') {
+                                const f = new File([blob], x.name, { type: x.mime || blob.type });
+                                await a.importVideo22({ target: { files: [f], value: '' } });
+                                const o = a.current();
+                                if (o?.video22 && o.name === f.name)
+                                    o.video22.credit = x.credit;
+                            }
+                            else if (x.kind === 'svg') {
                                 let f = new File([blob], x.name + '.svg', { type: 'image/svg+xml' });
                                 await a.load({ target: { files: [f], value: '' } });
                                 msg.textContent = a.status;
@@ -6704,21 +7314,58 @@ function arrange54(a, axis, mode) {
         const icons402 = { Images: 'M3 4h18v16H3z M3 17l6-6 4 4 3-3 5 5', Audio: 'M3 12h2m3-6v12m4-15v18m4-15v12m4-6h1', Assets: 'M3 8l9-5 9 5-9 5z M3 12l9 5 9-5M3 16l9 5 9-5', Search: 'M15 15l6 6 M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0', References: 'M3 4h14v14H3z M7 21h14V8 M5 14l4-4 5 5', Play: 'M8 4l13 8-13 8z', Pause: 'M8 5v14M16 5v14', Import: 'M12 4v16M4 12h16', Mute: 'M3 9h4l5-5v16l-5-5H3z M16 8l6 8m0-8-6 8', Unmute: 'M3 9h4l5-5v16l-5-5H3z M16 8q6 4 0 8', Split: 'M4 4l16 16M4 20L20 4 M3 3h4v4H3z M3 17h4v4H3z', Duplicate: 'M8 8h13v13H8z M3 16V3h13', Remove: 'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7', Volume: 'M3 9h4l5-5v16l-5-5H3z M16 8q6 4 0 8' };
         function icon402(k) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + icons402[k] + '"/></svg>'; }
         function decorate402(b, k, label = k, show = true) { b.title = label; b.setAttribute('aria-label', label); b.innerHTML = icon402(k) + (show ? '<span>' + label + '</span>' : ''); return b; }
-        Object.assign(icons402, { Select: 'M4 3l15 9-7 2-3 7z', Trace: 'M3 3h18v18H3z M6 16l4-8 4 5 4-7', Hide: 'M3 3l18 18 M3 12q9-12 18 0', Show: 'M2 12q10-14 20 0-10 14-20 0 M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0' });
+        Object.assign(icons402, { Video: 'M3 5h13v14H3zM16 9l5-3v12l-5-3z', Select: 'M4 3l15 9-7 2-3 7z', Trace: 'M3 3h18v18H3z M6 16l4-8 4 5 4-7', Hide: 'M3 3l18 18 M3 12q9-12 18 0', Show: 'M2 12q10-14 20 0-10 14-20 0 M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0' });
         decorate402(importMediaButton, 'Import', 'Import media', false);
         // Record locally; preview before inserting a non-destructive clip.
-        const recordBox=el('div','',host);recordBox.className='record-audio73';recordBox.hidden=true;
-        const recordButton=button(recordBox,'Record audio',async()=>{
-            if(recorder?.state==='recording'){recorder.stop();return;}
-            if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){msg.textContent='Microphone recording requires a secure browser context and recording support.';return;}
-            let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:true});recorder=new MediaRecorder(stream);const chunks=[];const started=Date.now();recordButton.textContent='Stop recording';recordButton.disabled=false;const timer=setInterval(()=>recordStatus.textContent=Math.floor((Date.now()-started)/1000)+'s',250);
-            recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
-            recorder.onstop=async()=>{clearInterval(timer);stream.getTracks().forEach(t=>t.stop());recordButton.textContent='Record audio';recordStatus.textContent='';try{recorded=await read(new Blob(chunks,{type:recorder.mimeType||'audio/webm'}));recordPreview.src=recorded;recordPreview.hidden=saveRecording.hidden=discardRecording.hidden=false;}catch(e){msg.textContent=e.message;}};
-            recorder.onerror=()=>{clearInterval(timer);stream.getTracks().forEach(t=>t.stop());recordButton.textContent='Record audio';recordStatus.textContent='Recording failed';};recorder.start();}catch(e){stream?.getTracks().forEach(t=>t.stop());msg.textContent='Microphone: '+e.message;}
+        const recordBox = el('div', '', host);
+        recordBox.className = 'record-audio73';
+        recordBox.hidden = true;
+        const recordButton = button(recordBox, 'Record audio', async () => {
+            if (recorder?.state === 'recording') {
+                recorder.stop();
+                return;
+            }
+            if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+                msg.textContent = 'Microphone recording requires a secure browser context and recording support.';
+                return;
+            }
+            let stream;
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                recorder = new MediaRecorder(stream);
+                const chunks = [];
+                const started = Date.now();
+                recordButton.textContent = 'Stop recording';
+                recordButton.disabled = false;
+                const timer = setInterval(() => recordStatus.textContent = Math.floor((Date.now() - started) / 1000) + 's', 250);
+                recorder.ondataavailable = e => { if (e.data.size)
+                    chunks.push(e.data); };
+                recorder.onstop = async () => { clearInterval(timer); stream.getTracks().forEach(t => t.stop()); recordButton.textContent = 'Record audio'; recordStatus.textContent = ''; try {
+                    recorded = await read(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' }));
+                    recordPreview.src = recorded;
+                    recordPreview.hidden = saveRecording.hidden = discardRecording.hidden = false;
+                }
+                catch (e) {
+                    msg.textContent = e.message;
+                } };
+                recorder.onerror = () => { clearInterval(timer); stream.getTracks().forEach(t => t.stop()); recordButton.textContent = 'Record audio'; recordStatus.textContent = 'Recording failed'; };
+                recorder.start();
+            }
+            catch (e) {
+                stream?.getTracks().forEach(t => t.stop());
+                msg.textContent = 'Microphone: ' + e.message;
+            }
         });
-        let recorder,recorded;const recordStatus=el('span','',recordBox),recordPreview=el('audio','',recordBox);recordPreview.controls=true;recordPreview.hidden=true;
-        const clearRecording=()=>{recordPreview.pause();recordPreview.removeAttribute('src');recorded=null;recordPreview.hidden=saveRecording.hidden=discardRecording.hidden=true;};
-        const saveRecording=button(recordBox,'Insert recording',()=>{if(recorded){add(recorded,'Recording '+new Date().toLocaleTimeString(),'audio');clearRecording();}}),discardRecording=button(recordBox,'Discard',clearRecording);saveRecording.hidden=discardRecording.hidden=true;
+        let recorder, recorded;
+        const recordStatus = el('span', '', recordBox), recordPreview = el('audio', '', recordBox);
+        recordPreview.controls = true;
+        recordPreview.hidden = true;
+        const clearRecording = () => { recordPreview.pause(); recordPreview.removeAttribute('src'); recorded = null; recordPreview.hidden = saveRecording.hidden = discardRecording.hidden = true; };
+        const saveRecording = button(recordBox, 'Insert recording', () => { if (recorded) {
+            add(recorded, 'Recording ' + new Date().toLocaleTimeString(), 'audio');
+            clearRecording();
+        } }), discardRecording = button(recordBox, 'Discard', clearRecording);
+        saveRecording.hidden = discardRecording.hidden = true;
         let tabs = el('nav', '', host);
         tabs.className = 'media-tabs74';
         host.insertBefore(tabs, actions);
@@ -6739,12 +7386,12 @@ function arrange54(a, axis, mode) {
                 search.open = true;
             scrubLabel.hidden = k !== 'Audio';
             list.hidden = k === 'References' || k === 'Search' || k === 'Assets';
-            input.accept = k === 'Audio' ? 'audio/*' : 'image/*';
+            input.accept = k === 'Video' ? 'video/*' : k === 'Audio' ? 'audio/*' : 'image/*';
             if (k !== 'Search')
                 kind.value = k === 'Audio' ? 'Audio' : 'Images';
             draw();
         }
-        for (let k of ['Images', 'Audio', 'Assets', 'Search', 'References'])
+        for (let k of ['Images', 'Video', 'Audio', 'Assets', 'Search', 'References'])
             tabButtons[k] = decorate402(button(tabs, k, () => tab74(k)), k);
         let close = button(title, '×', () => { a.closeInspector(); });
         close.title = 'Close Media';
@@ -6753,18 +7400,106 @@ function arrange54(a, axis, mode) {
             drawnMedia = a.media69;
             list.replaceChildren();
             updateSpeaker();
+            if (active74 === 'Video') {
+                for (const o of a.allObjects().filter(o => o.video22)) {
+                    const row = el('details', '', list);
+                    row.open = a.selected.includes(o.id) || a.allObjects().filter(x => x.video22)[0] === o;
+                    row.className = 'clip401';
+                    el('summary', o.name, row);
+                    button(row, 'Select', () => { a.choose(o.id); a.render(); });
+                    button(row, 'Relink video', () => { const picker = document.createElement('input'); picker.type = 'file'; picker.accept = 'video/*'; picker.onchange = async () => { const f = picker.files?.[0]; if (!f)
+                        return; try {
+                        const id = await td25Store(f);
+                        td25URLs.set(id, URL.createObjectURL(f));
+                        a.commit();
+                        const previous = o.video22.assetId;
+                        for (const clip of a.allObjects().filter(x => x === o || (previous && x.video22?.assetId === previous))) {
+                            clip.video22.assetId = id;
+                            clip.video22.src = td25URLs.get(id);
+                        }
+                        a.render();
+                        draw();
+                    }
+                    catch (e) {
+                        a.status = e.message;
+                    } }; picker.click(); });
+                    const timing = el('div', '', row);
+                    timing.className = 'td30-timing';
+                    for (const [k, title] of [['start', 'Timeline start'], ['in', 'Trim in'], ['out', 'Trim out']]) {
+                        const l = el('label', title, row), n = el('input', '', l);
+                        n.type = 'number';
+                        n.min = 0;
+                        n.step = .1;
+                        n.value = Number(o.video22[k]).toFixed(2);
+                        n.onchange = () => { a.choose(o.id); a.videoSet22(k, Math.max(0, +n.value)); draw(); };
+                    }
+                    const dur = el('label', 'Duration', timing);
+                    el('strong', ((o.video22.out - o.video22.in) / (o.video22.speed || 1)).toFixed(2) + ' s', dur);
+                    for (const [k, title, def, min, max, step] of [['frameScale34', 'Footage scale', 1, .1, 5, .05], ['frameX34', 'Footage horizontal (%)', 0, -100, 100, 1], ['frameY34', 'Footage vertical (%)', 0, -100, 100, 1]]) {
+                        const l = el('label', title, row), n = el('input', '', l);
+                        n.type = 'number';
+                        n.min = min;
+                        n.max = max;
+                        n.step = step;
+                        n.value = o.video22[k] ?? def;
+                        const range = el('input', '', l);
+                        range.type = 'range';
+                        range.min = min;
+                        range.max = max;
+                        range.step = step;
+                        range.value = n.value;
+                        const pair = el('div', '', l);
+                        pair.className = 'td29-number';
+                        pair.append(range, n);
+                        let editing = false;
+                        const update = v => { if (!editing) {
+                            a.commit();
+                            editing = true;
+                        } o.video22[k] = Math.max(min, Math.min(max, +v)); n.value = range.value = o.video22[k]; a.render(); };
+                        range.oninput = () => update(range.value);
+                        range.onchange = () => { editing = false; };
+                        n.onchange = () => { update(n.value); editing = false; };
+                    }
+                    button(row, 'Edit footage on canvas', () => { a.td35Toggle(o); });
+                    button(row, 'Reset framing', () => { a.commit(); for (const k of ['frameScale34', 'frameX34', 'frameY34'])
+                        delete o.video22[k]; a.render(); draw(); });
+                    const vol = el('label', 'Volume', row), vi = el('input', '', vol);
+                    vi.type = 'range';
+                    vi.min = 0;
+                    vi.max = 1;
+                    vi.step = .01;
+                    vi.value = o.video22.volume ?? 1;
+                    vi.onchange = () => { a.commit(); o.video22.volume = +vi.value; a.render(); };
+                    const ml = el('label', 'Mute', row), mi = el('input', '', ml);
+                    mi.type = 'checkbox';
+                    mi.checked = !!o.video22.mute;
+                    mi.onchange = () => { a.commit(); o.video22.mute = mi.checked; a.render(); };
+                    button(row, 'Remove', () => { a.choose(o.id); a.remove(); draw(); });
+                }
+                el('small', 'Video follows the timeline. Composited export is not available in this build.', list);
+            }
             if (active74 === 'Images') {
                 for (let o of a.allObjects().filter(o => o.type === 'image')) {
                     let row = el('div', '', list);
                     row.className = 'media-item74';
                     el('strong', o.name, row);
                     decorate402(button(row, 'Select', () => { a.choose(o.id); a.render(); }), 'Select', 'Select image', false);
-                    decorate402(button(row, 'Trace image', () => { a.choose(o.id); a.render(); if (typeof a.traceImageLocal === 'function')
-                        a.traceImageLocal();
-                    else
-                        alert('Tracing is not ready'); }), 'Trace', 'Trace image to vectors', false).disabled = a.isLocked(o);
-                    decorate402(button(row, o.hidden ? 'Show' : 'Hide', () => { if (a.isLocked(o))
-                        return; a.commit(); o.hidden = !o.hidden; a.render(); draw(); }), o.hidden ? 'Hide' : 'Show', o.hidden ? 'Show image' : 'Hide image', false);
+                    decorate402(button(row, 'Trace image', () => {
+                        a.choose(o.id);
+                        a.render();
+                        if (typeof a.traceImageLocal === 'function')
+                            a.traceImageLocal();
+                        else
+                            alert('Tracing is not ready');
+                    }), 'Trace', 'Trace image to vectors', false).disabled = a.isLocked(o);
+                    decorate402(button(row, o.hidden ? 'Show' : 'Hide', () => {
+                        if (a.isLocked(o))
+                            return;
+                        a.commit();
+                        o.hidden = !o.hidden;
+                        a.render();
+                        draw();
+                    }), o.hidden ? 'Hide' : 'Show', o.hidden ? 'Show image' : 'Hide image', false);
                     decorate402(button(row, 'Delete', () => { a.choose(o.id); a.remove(); draw(); }), 'Remove', 'Delete image', false);
                 }
             }
@@ -6813,7 +7548,7 @@ function arrange54(a, axis, mode) {
                     draw();
                     a.render();
                 }), 'Split');
-                decorate402(button(bar, 'Duplicate', () => { a.commit(); a.media69.push(freeLane({ ...c, id: a.id(), start: c.start + c.length },a.media69)); a.duration=Math.max(a.duration,c.start+2*c.length); draw(); a.render(); }), 'Duplicate');
+                decorate402(button(bar, 'Duplicate', () => { a.commit(); a.media69.push(freeLane({ ...c, id: a.id(), start: c.start + c.length }, a.media69)); a.duration = Math.max(a.duration, c.start + 2 * c.length); draw(); a.render(); }), 'Duplicate');
                 decorate402(button(bar, 'Remove', () => { a.commit(); a.media69 = a.media69.filter(x => x !== c); draw(); a.render(); }), 'Remove');
                 let vol = el('label', '', d);
                 vol.className = 'volume402';
@@ -6836,7 +7571,12 @@ function arrange54(a, axis, mode) {
                     n.type = 'number';
                     Object.assign(n, { min, step: .01, value: +c[key].toFixed(2) });
                     n.setAttribute('aria-label', label + ' in seconds');
-                    n.onchange = () => { a.commit(); const candidate={...c,[key]:Math.max(min,+n.value||0)}; if(!a.media69.some(o=>o!==c&&overlaps(candidate,o))){Object.assign(c,candidate);a.duration=Math.max(a.duration,endOf(c));}else n.value=c[key]; a.render(); };
+                    n.onchange = () => { a.commit(); const candidate = { ...c, [key]: Math.max(min, +n.value || 0) }; if (!a.media69.some(o => o !== c && overlaps(candidate, o))) {
+                        Object.assign(c, candidate);
+                        a.duration = Math.max(a.duration, endOf(c));
+                    }
+                    else
+                        n.value = c[key]; a.render(); };
                 }
                 let trimbar = el('div', '', d);
                 trimbar.className = 'trim402';
@@ -6880,103 +7620,241 @@ function arrange54(a, axis, mode) {
         let audioDrag = false;
         const track = c => Math.max(0, Number(c.track) || 0);
         const endOf = c => c.start + c.length;
-        const overlaps = (x,y) => track(x) === track(y) && x.start < endOf(y)-1e-7 && y.start < endOf(x)-1e-7;
-        function freeLane(c, others) { while (others.some(o => overlaps(c,o))) c.track = track(c)+1; return c; }
+        const overlaps = (x, y) => track(x) === track(y) && x.start < endOf(y) - 1e-7 && y.start < endOf(x) - 1e-7;
+        function freeLane(c, others) { while (others.some(o => overlaps(c, o)))
+            c.track = track(c) + 1; return c; }
         function tracks73() {
             const grid = document.querySelector('.anim-grid');
-            if (!grid || audioDrag) return;
+            if (!grid || audioDrag)
+                return;
             let host = grid.querySelector('.media-tracks73');
-            if (!host) { host = el('div','',grid); host.className='media-tracks73';
+            if (!host) {
+                host = el('div', '', grid);
+                host.className = 'media-tracks73';
                 // Scrubbing changes time, not selection. Only explicit animation selection changes context.
-                grid.addEventListener('pointerdown',e=>{if(!e.target.closest('.media-tracks73, .scrub')&&e.target.closest('button, .tracklabel, .track-label, .anim-property .trackline, .exposure-grid')&&selectedAudio.size){selectedAudio.clear();host.dataset.sig='';grid.closest('.timeline-studio').classList.remove('audio-context73');tracks73();}},true);
+                grid.addEventListener('pointerdown', e => { if (!e.target.closest('.media-tracks73, .scrub') && e.target.closest('button, .tracklabel, .track-label, .anim-property .trackline, .exposure-grid') && selectedAudio.size) {
+                    selectedAudio.clear();
+                    host.dataset.sig = '';
+                    grid.closest('.timeline-studio').classList.remove('audio-context73');
+                    tracks73();
+                } }, true);
             }
             let bar = document.querySelector('.audio-tools73');
-            if (!bar) { bar = document.createElement('div'); bar.className='audio-tools73'; grid.closest('.timeline-studio').querySelector('.anim-command-strip').insertBefore(bar,grid.closest('.timeline-studio').querySelector('.anim-zoom')); }
+            if (!bar) {
+                bar = document.createElement('div');
+                bar.className = 'audio-tools73';
+                const strip = grid.closest('.timeline-studio').querySelector('.anim-command-strip');
+                const zoom = strip.querySelector('.anim-zoom');
+                strip.insertBefore(bar, zoom?.parentNode === strip ? zoom : null);
+            }
             const clips = a.media69;
-            for (const id of selectedAudio) if (!clips.some(c=>c.id===id)) selectedAudio.delete(id);
-            const studio=grid.closest('.timeline-studio');
-            studio.classList.toggle('audio-context73',selectedAudio.size>0);
-            bar.hidden=!selectedAudio.size;
-            const count = Math.max(1,...clips.map(c=>track(c)+1));
-            const sig=JSON.stringify([a.duration,a.timelineWidth(),a.keyMultiRC2,[...selectedAudio],clips.map(c=>[c.id,c.name,c.start,c.trim,c.length,c.mute,track(c)])]);
-            for(const h of host.querySelectorAll('.audio-playhead73')) h.style.left=100*a.time/a.duration+'%';
-            if(host.dataset.sig===sig) { const split=bar.querySelector('[data-split]'); if(split) split.disabled=!clips.some(c=>selectedAudio.has(c.id)&&a.time>c.start&&a.time<endOf(c)); return; }
-            host.dataset.sig=sig; host.replaceChildren(); bar.replaceChildren(); bar.hidden=!selectedAudio.size;
-            if(!clips.length)return;
-            const chosen=clips.filter(c=>selectedAudio.has(c.id));
-            const edit=fn=>{a.commit();fn();host.dataset.sig='';draw();a.render();};
-            Object.assign(icons402,{Up:'M12 20V4m-7 7 7-7 7 7',Down:'M12 4v16m-7-7 7 7 7-7',Join:'M10 8H7a4 4 0 0 0 0 8h3m4-8h3a4 4 0 0 1 0 8h-3M8 12h8',Mic:'M9 4a3 3 0 0 1 6 0v8a3 3 0 0 1-6 0zM5 11v1a7 7 0 0 0 14 0v-1M12 19v3'});
-            const action=(k,label,fn,disabled=!chosen.length)=>{const b=decorate402(button(bar,label,fn),k,label,false);b.disabled=disabled;return b;};
-            action('Split','Split at playhead',()=>edit(()=>{for(const c of chosen){const dt=a.time-c.start;if(dt<=0||dt>=c.length)continue;const n={...c,id:a.id(),start:a.time,trim:c.trim+dt,length:c.length-dt};clips.push(n);c.length=dt;selectedAudio.add(n.id);}}),!chosen.some(c=>a.time>c.start&&a.time<endOf(c))).dataset.split='1';
-            action('Duplicate','Duplicate selected clips',()=>edit(()=>{const offset=Math.max(...chosen.map(endOf))-Math.min(...chosen.map(c=>c.start));selectedAudio.clear();for(const c of chosen){const n=freeLane({...c,id:a.id(),start:c.start+offset},clips);clips.push(n);selectedAudio.add(n.id);a.duration=Math.max(a.duration,endOf(n));}}));
-            const shiftTrack=d=>{const moved=chosen.map(c=>({...c,track:track(c)+d}));if(moved.some(c=>c.track<0||clips.some(o=>!selectedAudio.has(o.id)&&overlaps(c,o))))return;edit(()=>chosen.forEach((c,i)=>c.track=moved[i].track));};
-            action('Up','Move selected tracks up',()=>shiftTrack(-1),!chosen.length||chosen.some(c=>!track(c)));
-            action('Down','Move selected tracks down',()=>shiftTrack(1));
-            action('Remove','Delete selected clips',()=>edit(()=>{a.media69=clips.filter(c=>!selectedAudio.has(c.id));selectedAudio.clear();}));
-            const first=chosen[0], next=first&&clips.find(c=>c!==first&&c.url===first.url&&track(c)===track(first)&&c.volume===first.volume&&c.mute===first.mute&&Math.abs(c.start-endOf(first))<.001&&Math.abs(c.trim-first.trim-first.length)<.001);
-            action('Join','Join contiguous source clips',()=>edit(()=>{first.length+=next.length;a.media69=clips.filter(c=>c!==next);selectedAudio.delete(next.id);}),chosen.length!==1||!next);
-            for(let i=0;i<=count;i++) {
-                const row=el('div','',host);row.className='track media-track73';row.dataset.track=i;
-                el('span','♫ Audio '+(i+1),row);
-                const lane=el('div','',row);lane.className='trackline';
-                lane.onclick=e=>{if(e.target===lane){a.seek((e.clientX-lane.getBoundingClientRect().left)/lane.clientWidth*a.duration);host.dataset.sig='';a.render();}};
-                const ph=el('div','',lane);ph.className='playhead audio-playhead73';ph.style.left=100*a.time/a.duration+'%';
-                for(const c of clips.filter(c=>track(c)===i)) {
-                    const clip=el('button','',lane);clip.type='button';clip.className='audio audio-clip73';clip.classList.toggle('selected',selectedAudio.has(c.id));
-                    const label=el('span',c.name,clip); label.className='audio-label73';
-                    const wave=el('canvas','',clip); wave.width=240; wave.height=20;
-                    let promise=buffers.get(c.url);
-                    if(!promise) { try { const ac=ctx||new (window.AudioContext||window.webkitAudioContext)(); promise=fetch(c.url).then(r=>r.arrayBuffer()).then(b=>ac.decodeAudioData(b)); buffers.set(c.url,promise); promise.catch(()=>buffers.delete(c.url)); if(!ctx) promise.finally(()=>ac.close()).catch(()=>{}); } catch {} }
-                    let sourceEnd=c.trim+c.length;
-                    promise?.then(b=>{sourceEnd=b.duration;const v=b.getChannelData(0),g=wave.getContext('2d');g.fillStyle='#b5e4e5';for(let x=0;x<240;x+=3){let lo=Math.floor((c.trim+c.length*x/240)*b.sampleRate),hi=Math.min(v.length,Math.floor((c.trim+c.length*(x+3)/240)*b.sampleRate)),peak=0;for(let k=lo;k<hi;k++)peak=Math.max(peak,Math.abs(v[k]));g.fillRect(x,10-peak*9,2,Math.max(1,peak*18));}}).catch(()=>{});
-                    const left=el('span','',clip),right=el('span','',clip);left.className='audio-edge73 left';right.className='audio-edge73 right';
-                    const position=()=>{clip.style.left=100*c.start/a.duration+'%';clip.style.width=100*c.length/a.duration+'%';};position();
-                    clip.title=c.name+' — drag to move; drag edges to trim';
-
-                    clip.onpointerdown=e=>{
-                        if(e.button!==0)return;e.preventDefault();e.stopPropagation();
-                        const multi=a.keyMultiRC2||e.shiftKey||e.ctrlKey||e.metaKey, was=selectedAudio.has(c.id);
-                        if(!was){if(!multi)selectedAudio.clear();selectedAudio.add(c.id);}
-                        const mode=e.target===left?'left':e.target===right?'right':'move';
-                        const group=mode==='move'?clips.filter(o=>selectedAudio.has(o.id)):[c];
-                        const initial=group.map(o=>({o,start:o.start,trim:o.trim,length:o.length,track:track(o)}));
-                        const x=e.clientX,y=e.clientY,scale=a.duration/lane.getBoundingClientRect().width;
-                        let changed=false;audioDrag=true;clip.setPointerCapture(e.pointerId);
+            for (const id of selectedAudio)
+                if (!clips.some(c => c.id === id))
+                    selectedAudio.delete(id);
+            const studio = grid.closest('.timeline-studio');
+            studio.classList.toggle('audio-context73', selectedAudio.size > 0);
+            bar.hidden = !selectedAudio.size;
+            const count = Math.max(1, ...clips.map(c => track(c) + 1));
+            const sig = JSON.stringify([a.duration, a.timelineWidth(), a.keyMultiRC2, [...selectedAudio], clips.map(c => [c.id, c.name, c.start, c.trim, c.length, c.mute, track(c)])]);
+            for (const h of host.querySelectorAll('.audio-playhead73'))
+                h.style.left = 100 * a.time / a.duration + '%';
+            if (host.dataset.sig === sig) {
+                const split = bar.querySelector('[data-split]');
+                if (split)
+                    split.disabled = !clips.some(c => selectedAudio.has(c.id) && a.time > c.start && a.time < endOf(c));
+                return;
+            }
+            host.dataset.sig = sig;
+            host.replaceChildren();
+            bar.replaceChildren();
+            bar.hidden = !selectedAudio.size;
+            if (!clips.length)
+                return;
+            const chosen = clips.filter(c => selectedAudio.has(c.id));
+            const edit = fn => { a.commit(); fn(); host.dataset.sig = ''; draw(); a.render(); };
+            Object.assign(icons402, { Up: 'M12 20V4m-7 7 7-7 7 7', Down: 'M12 4v16m-7-7 7 7 7-7', Join: 'M10 8H7a4 4 0 0 0 0 8h3m4-8h3a4 4 0 0 1 0 8h-3M8 12h8', Mic: 'M9 4a3 3 0 0 1 6 0v8a3 3 0 0 1-6 0zM5 11v1a7 7 0 0 0 14 0v-1M12 19v3' });
+            const action = (k, label, fn, disabled = !chosen.length) => { const b = decorate402(button(bar, label, fn), k, label, false); b.disabled = disabled; return b; };
+            action('Split', 'Split at playhead', () => edit(() => { for (const c of chosen) {
+                const dt = a.time - c.start;
+                if (dt <= 0 || dt >= c.length)
+                    continue;
+                const n = { ...c, id: a.id(), start: a.time, trim: c.trim + dt, length: c.length - dt };
+                clips.push(n);
+                c.length = dt;
+                selectedAudio.add(n.id);
+            } }), !chosen.some(c => a.time > c.start && a.time < endOf(c))).dataset.split = '1';
+            action('Duplicate', 'Duplicate selected clips', () => edit(() => { const offset = Math.max(...chosen.map(endOf)) - Math.min(...chosen.map(c => c.start)); selectedAudio.clear(); for (const c of chosen) {
+                const n = freeLane({ ...c, id: a.id(), start: c.start + offset }, clips);
+                clips.push(n);
+                selectedAudio.add(n.id);
+                a.duration = Math.max(a.duration, endOf(n));
+            } }));
+            const shiftTrack = d => { const moved = chosen.map(c => ({ ...c, track: track(c) + d })); if (moved.some(c => c.track < 0 || clips.some(o => !selectedAudio.has(o.id) && overlaps(c, o))))
+                return; edit(() => chosen.forEach((c, i) => c.track = moved[i].track)); };
+            action('Up', 'Move selected tracks up', () => shiftTrack(-1), !chosen.length || chosen.some(c => !track(c)));
+            action('Down', 'Move selected tracks down', () => shiftTrack(1));
+            action('Remove', 'Delete selected clips', () => edit(() => { a.media69 = clips.filter(c => !selectedAudio.has(c.id)); selectedAudio.clear(); }));
+            const first = chosen[0], next = first && clips.find(c => c !== first && c.url === first.url && track(c) === track(first) && c.volume === first.volume && c.mute === first.mute && Math.abs(c.start - endOf(first)) < .001 && Math.abs(c.trim - first.trim - first.length) < .001);
+            action('Join', 'Join contiguous source clips', () => edit(() => { first.length += next.length; a.media69 = clips.filter(c => c !== next); selectedAudio.delete(next.id); }), chosen.length !== 1 || !next);
+            for (let i = 0; i <= count; i++) {
+                const row = el('div', '', host);
+                row.className = 'track media-track73';
+                row.dataset.track = i;
+                el('span', '♫ Audio ' + (i + 1), row);
+                const lane = el('div', '', row);
+                lane.className = 'trackline';
+                lane.onclick = e => { if (e.target === lane) {
+                    a.seek((e.clientX - lane.getBoundingClientRect().left) / lane.clientWidth * a.duration);
+                    host.dataset.sig = '';
+                    a.render();
+                } };
+                const ph = el('div', '', lane);
+                ph.className = 'playhead audio-playhead73';
+                ph.style.left = 100 * a.time / a.duration + '%';
+                for (const c of clips.filter(c => track(c) === i)) {
+                    const clip = el('button', '', lane);
+                    clip.type = 'button';
+                    clip.className = 'audio audio-clip73';
+                    clip.classList.toggle('selected', selectedAudio.has(c.id));
+                    const label = el('span', c.name, clip);
+                    label.className = 'audio-label73';
+                    const wave = el('canvas', '', clip);
+                    wave.width = 240;
+                    wave.height = 20;
+                    let promise = buffers.get(c.url);
+                    if (!promise) {
+                        try {
+                            const ac = ctx || new (window.AudioContext || window.webkitAudioContext)();
+                            promise = fetch(c.url).then(r => r.arrayBuffer()).then(b => ac.decodeAudioData(b));
+                            buffers.set(c.url, promise);
+                            promise.catch(() => buffers.delete(c.url));
+                            if (!ctx)
+                                promise.finally(() => ac.close()).catch(() => { });
+                        }
+                        catch { }
+                    }
+                    let sourceEnd = c.trim + c.length;
+                    promise?.then(b => { sourceEnd = b.duration; const v = b.getChannelData(0), g = wave.getContext('2d'); g.fillStyle = '#b5e4e5'; for (let x = 0; x < 240; x += 3) {
+                        let lo = Math.floor((c.trim + c.length * x / 240) * b.sampleRate), hi = Math.min(v.length, Math.floor((c.trim + c.length * (x + 3) / 240) * b.sampleRate)), peak = 0;
+                        for (let k = lo; k < hi; k++)
+                            peak = Math.max(peak, Math.abs(v[k]));
+                        g.fillRect(x, 10 - peak * 9, 2, Math.max(1, peak * 18));
+                    } }).catch(() => { });
+                    const left = el('span', '', clip), right = el('span', '', clip);
+                    left.className = 'audio-edge73 left';
+                    right.className = 'audio-edge73 right';
+                    const position = () => { clip.style.left = 100 * c.start / a.duration + '%'; clip.style.width = 100 * c.length / a.duration + '%'; };
+                    position();
+                    clip.title = c.name + ' — drag to move; drag edges to trim';
+                    clip.onpointerdown = e => {
+                        if (e.button !== 0)
+                            return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const multi = a.keyMultiRC2 || e.shiftKey || e.ctrlKey || e.metaKey, was = selectedAudio.has(c.id);
+                        if (!was) {
+                            if (!multi)
+                                selectedAudio.clear();
+                            selectedAudio.add(c.id);
+                        }
+                        const mode = e.target === left ? 'left' : e.target === right ? 'right' : 'move';
+                        const group = mode === 'move' ? clips.filter(o => selectedAudio.has(o.id)) : [c];
+                        const initial = group.map(o => ({ o, start: o.start, trim: o.trim, length: o.length, track: track(o) }));
+                        const x = e.clientX, y = e.clientY, scale = a.duration / lane.getBoundingClientRect().width;
+                        let changed = false;
+                        audioDrag = true;
+                        clip.setPointerCapture(e.pointerId);
                         // Magnetic targets take priority over the frame grid within the touch tolerance.
-                        const snap=(value,anchors)=>{if(!a.keySnapRC3)return value;let best=null,dist=12*scale;for(const t of anchors){const d=Math.abs(t-value);if(d<=dist){best=t;dist=d;}}return best===null?Math.round(value*a.fps)/a.fps:best;};
-                        const guide=el('div','',host);guide.className='audio-snap-guide73';guide.hidden=true;
-                        const showGuide=value=>{const hit=a.keySnapRC3&&anchors.some(t=>Math.abs(t-value)<1e-6);guide.hidden=!hit;if(hit)guide.style.left=(lane.getBoundingClientRect().left-host.getBoundingClientRect().left+value/a.duration*lane.clientWidth)+'px';};
-                        const others=clips.filter(o=>!group.includes(o));
-                        const anchors=[a.time,...others.flatMap(o=>[o.start,endOf(o)]),...a.timelineItems().flatMap(o=>a.summaryKeys76(o).map(k=>k.t))];
-                        clip.onpointermove=ev=>{
-                            if(!clip.hasPointerCapture(ev.pointerId))return;
-                            if(!changed&&Math.hypot(ev.clientX-x,ev.clientY-y)<4)return;
-                            if(!changed){a.commit();changed=true;}
-                            const z=initial.find(v=>v.o===c),raw=(ev.clientX-x)*scale;
-                            if(mode==='move'){
-                                const target=[...host.querySelectorAll('[data-track]')].find(r=>{const b=r.getBoundingClientRect();return ev.clientY>=b.top&&ev.clientY<=b.bottom;});
-                                let td=target?Number(target.dataset.track)-z.track:0;
-                                td=Math.max(-Math.min(...initial.map(v=>v.track)),td);
-                                let dt=snap(z.start+raw,anchors)-z.start;
-                                if(a.keySnapRC3){const rightSnap=snap(z.start+z.length+raw,anchors)-z.start-z.length;if(Math.abs(rightSnap-raw)<Math.abs(dt-raw))dt=rightSnap;}
-                                let lo=-Math.min(...initial.map(v=>v.start)),hi=Math.min(...initial.map(v=>a.duration-v.start-v.length));
-                                for(const v of initial)for(const o of others.filter(o=>track(o)===v.track+td)){if(endOf(o)<=v.start+1e-7)lo=Math.max(lo,endOf(o)-v.start);else if(o.start>=v.start+v.length-1e-7)hi=Math.min(hi,o.start-v.start-v.length);}
-                                dt=Math.max(lo,Math.min(hi,dt));const proposed=initial.map(v=>({...v.o,start:v.start+dt,track:v.track+td}));
-                                if(lo<=hi&&!proposed.some(v=>others.some(o=>overlaps(v,o))))initial.forEach((v,k)=>Object.assign(v.o,{start:proposed[k].start,track:proposed[k].track}));
-                            }else{
-                                const prev=Math.max(0,...others.filter(o=>track(o)===z.track&&endOf(o)<=z.start+1e-7).map(endOf));
-                                const next=Math.min(a.duration,...others.filter(o=>track(o)===z.track&&o.start>=z.start+z.length-1e-7).map(o=>o.start));
-                                if(mode==='left'){const start=Math.max(prev,z.start-z.trim,Math.min(z.start+z.length-Math.min(z.length,1/a.fps),snap(z.start+raw,anchors)));Object.assign(c,{start,trim:z.trim+start-z.start,length:z.length+z.start-start});}
-                                else c.length=Math.max(Math.min(z.length,1/a.fps),Math.min(sourceEnd-z.trim,next-z.start,snap(z.start+z.length+raw,anchors)-z.start));
+                        const snap = (value, anchors) => { if (!a.keySnapRC3)
+                            return value; let best = null, dist = 12 * scale; for (const t of anchors) {
+                            const d = Math.abs(t - value);
+                            if (d <= dist) {
+                                best = t;
+                                dist = d;
                             }
-                            showGuide(mode==='right'?endOf(c):mode==='left'?c.start:(anchors.some(t=>Math.abs(t-c.start)<1e-6)?c.start:endOf(c)));
-                            for(const v of initial){const node=host.querySelector('[data-clip="'+CSS.escape(v.o.id)+'"]');if(node){node.style.left=100*v.o.start/a.duration+'%';node.style.width=100*v.o.length/a.duration+'%';node.style.transform='translateY('+((track(v.o)-v.track)*row.offsetHeight)+'px)';}}
+                        } return best === null ? Math.round(value * a.fps) / a.fps : best; };
+                        const guide = el('div', '', host);
+                        guide.className = 'audio-snap-guide73';
+                        guide.hidden = true;
+                        const showGuide = value => { const hit = a.keySnapRC3 && anchors.some(t => Math.abs(t - value) < 1e-6); guide.hidden = !hit; if (hit)
+                            guide.style.left = (lane.getBoundingClientRect().left - host.getBoundingClientRect().left + value / a.duration * lane.clientWidth) + 'px'; };
+                        const others = clips.filter(o => !group.includes(o));
+                        const anchors = [a.time, ...others.flatMap(o => [o.start, endOf(o)]), ...a.timelineItems().flatMap(o => a.summaryKeys76(o).map(k => k.t))];
+                        clip.onpointermove = ev => {
+                            if (!clip.hasPointerCapture(ev.pointerId))
+                                return;
+                            if (!changed && Math.hypot(ev.clientX - x, ev.clientY - y) < 4)
+                                return;
+                            if (!changed) {
+                                a.commit();
+                                changed = true;
+                            }
+                            const z = initial.find(v => v.o === c), raw = (ev.clientX - x) * scale;
+                            if (mode === 'move') {
+                                const target = [...host.querySelectorAll('[data-track]')].find(r => { const b = r.getBoundingClientRect(); return ev.clientY >= b.top && ev.clientY <= b.bottom; });
+                                let td = target ? Number(target.dataset.track) - z.track : 0;
+                                td = Math.max(-Math.min(...initial.map(v => v.track)), td);
+                                let dt = snap(z.start + raw, anchors) - z.start;
+                                if (a.keySnapRC3) {
+                                    const rightSnap = snap(z.start + z.length + raw, anchors) - z.start - z.length;
+                                    if (Math.abs(rightSnap - raw) < Math.abs(dt - raw))
+                                        dt = rightSnap;
+                                }
+                                let lo = -Math.min(...initial.map(v => v.start)), hi = Math.min(...initial.map(v => a.duration - v.start - v.length));
+                                for (const v of initial)
+                                    for (const o of others.filter(o => track(o) === v.track + td)) {
+                                        if (endOf(o) <= v.start + 1e-7)
+                                            lo = Math.max(lo, endOf(o) - v.start);
+                                        else if (o.start >= v.start + v.length - 1e-7)
+                                            hi = Math.min(hi, o.start - v.start - v.length);
+                                    }
+                                dt = Math.max(lo, Math.min(hi, dt));
+                                const proposed = initial.map(v => ({ ...v.o, start: v.start + dt, track: v.track + td }));
+                                if (lo <= hi && !proposed.some(v => others.some(o => overlaps(v, o))))
+                                    initial.forEach((v, k) => Object.assign(v.o, { start: proposed[k].start, track: proposed[k].track }));
+                            }
+                            else {
+                                const prev = Math.max(0, ...others.filter(o => track(o) === z.track && endOf(o) <= z.start + 1e-7).map(endOf));
+                                const next = Math.min(a.duration, ...others.filter(o => track(o) === z.track && o.start >= z.start + z.length - 1e-7).map(o => o.start));
+                                if (mode === 'left') {
+                                    const start = Math.max(prev, z.start - z.trim, Math.min(z.start + z.length - Math.min(z.length, 1 / a.fps), snap(z.start + raw, anchors)));
+                                    Object.assign(c, { start, trim: z.trim + start - z.start, length: z.length + z.start - start });
+                                }
+                                else
+                                    c.length = Math.max(Math.min(z.length, 1 / a.fps), Math.min(sourceEnd - z.trim, next - z.start, snap(z.start + z.length + raw, anchors) - z.start));
+                            }
+                            showGuide(mode === 'right' ? endOf(c) : mode === 'left' ? c.start : (anchors.some(t => Math.abs(t - c.start) < 1e-6) ? c.start : endOf(c)));
+                            for (const v of initial) {
+                                const node = host.querySelector('[data-clip="' + CSS.escape(v.o.id) + '"]');
+                                if (node) {
+                                    node.style.left = 100 * v.o.start / a.duration + '%';
+                                    node.style.width = 100 * v.o.length / a.duration + '%';
+                                    node.style.transform = 'translateY(' + ((track(v.o) - v.track) * row.offsetHeight) + 'px)';
+                                }
+                            }
                         };
-                        const finish=ev=>{guide.remove();audioDrag=false;if(!changed){if(multi&&was)selectedAudio.delete(c.id);else if(!multi){selectedAudio.clear();selectedAudio.add(c.id);}a.seek(c.start);}host.dataset.sig='';draw();a.render();};
-                        clip.onpointerup=finish;clip.onpointercancel=()=>{guide.remove();audioDrag=false;host.dataset.sig='';a.render();};
+                        const finish = ev => { guide.remove(); audioDrag = false; if (!changed) {
+                            if (multi && was)
+                                selectedAudio.delete(c.id);
+                            else if (!multi) {
+                                selectedAudio.clear();
+                                selectedAudio.add(c.id);
+                            }
+                            a.seek(c.start);
+                        } host.dataset.sig = ''; draw(); a.render(); };
+                        clip.onpointerup = finish;
+                        clip.onpointercancel = () => { guide.remove(); audioDrag = false; host.dataset.sig = ''; a.render(); };
                     };
-                    clip.dataset.clip=c.id;
-                    clip.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();if(!a.keyMultiRC2)selectedAudio.clear();selectedAudio.add(c.id);a.seek(c.start);host.dataset.sig='';a.render();}};
+                    clip.dataset.clip = c.id;
+                    clip.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        if (!a.keyMultiRC2)
+                            selectedAudio.clear();
+                        selectedAudio.add(c.id);
+                        a.seek(c.start);
+                        host.dataset.sig = '';
+                        a.render();
+                    } };
                 }
             }
         }
@@ -7524,7 +8402,7 @@ function arrange54(a, axis, mode) {
                 }
             }
             if (!o.param85)
-                this.applyModifiers396(g, tdEvaluate429(o, t), t);
+                this.applyModifiers396(g, tdEvaluate429(o, t), t ?? this.time);
             return g;
         };
         let host = document.createElement('details');
@@ -7539,8 +8417,8 @@ function arrange54(a, axis, mode) {
         let body3 = host3.lastChild;
         const is3 = k => ['extrude', 'revolve', 'bevel', 'inflate', 'primitive3d'].includes(k);
         function draw() {
-            let o = a.current(), key = JSON.stringify([o?.id, o?.corners81, o?.linkCorners87, o?.round81, o?.mods81, a.nodes80, a.nodeIndex]);
-            if (key === sig || body.querySelector('input:active') || body.dataset.drag === '1')
+            let o = a.current(), key = JSON.stringify([o?.id, o?.corners81, o?.linkCorners87, o?.round81, o?.mods81, o?.data21, o?.counterIndex34, a.nodes80, a.nodeIndex]);
+            if (key === sig || body.contains(document.activeElement) && document.activeElement.matches('input,select') || body.dataset.drag === '1')
                 return;
             sig = key;
             body.replaceChildren();
@@ -7589,6 +8467,107 @@ function arrange54(a, axis, mode) {
             let bar = document.createElement('div');
             bar.className = 'nd81-actions modifier-grid405';
             body.append(bar);
+            if (o.type === 'text') {
+                const presets = [['Count up', { mode: 'range', start: 0, end: 1000 }], ['Countdown', { mode: 'range', start: 10, end: 0, seconds: 10 }], ['Percentage', { mode: 'range', start: 0, end: 100, suffix: '%' }], ['Currency', { mode: 'range', start: 0, end: 5000, prefix: '$' }], ['Elapsed count', { clock: 'timeline', rate: 1 }], ['Animal lives', { clock: 'timeline', rate: 2736 }]];
+                const base = { kind: 'text', enabled: true, clock: 'timeline', mode: 'rate', start: 0, end: 100, rate: 1, seconds: 5, prefix: '', suffix: '', decimals: 0, group: true };
+                const apply = (p, name) => change(() => { o.data21 = { ...base, ...p, preset: name || 'Custom' }; });
+                for (const [name, p, path] of [['Counter', {}, 'M9 3L5 21M19 3l-4 18M3 9h18M2 15h18'], ['Percentage', presets[2][1], 'M4 20L20 4M6 4a3 3 0 1 0 0 6a3 3 0 1 0 0-6M18 14a3 3 0 1 0 0 6a3 3 0 1 0 0-6']]) {
+                    const b = button(bar, name, () => apply(p));
+                    b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="' + path + '"/></svg><span>' + name + '</span>';
+                    b.dataset.modifier405 = name.toLowerCase();
+                }
+                if (o.data21) {
+                    const m = o.data21, panel = document.createElement('section');
+                    panel.className = 'nd81-mod td23-counter';
+                    body.append(panel);
+                    const head = document.createElement('div');
+                    head.className = 'nd81-actions modifier-head-rc';
+                    panel.append(head);
+                    const toggle = button(head, 'Counter', () => { const closed = panel.classList.toggle('modifier-collapsed-rc'); td32Collapsed.set(o.id, closed); toggle.setAttribute('aria-expanded', String(!closed)); });
+                    panel.classList.toggle('modifier-collapsed-rc', !!td32Collapsed.get(o.id));
+                    toggle.setAttribute('aria-expanded', String(!td32Collapsed.get(o.id)));
+                    const cv = button(head, m.enabled === false ? '○' : '◉', () => change(() => m.enabled = m.enabled === false));
+                    cv.title = m.enabled === false ? 'Enable counter' : 'Disable counter';
+                    cv.setAttribute('aria-label', cv.title);
+                    cv.setAttribute('aria-pressed', String(m.enabled !== false));
+                    button(head, '↑', () => change(() => o.counterIndex34 = Math.max(0, (o.counterIndex34 ?? 0) - 1))).disabled = (o.counterIndex34 ?? 0) === 0;
+                    button(head, '↓', () => change(() => o.counterIndex34 = Math.min((o.mods81 || []).length, (o.counterIndex34 ?? 0) + 1))).disabled = (o.counterIndex34 ?? 0) >= (o.mods81 || []).length;
+                    button(head, '×', () => change(() => { delete o.data21; delete o.counterIndex34; })).title = 'Remove counter';
+                    const grid = document.createElement('div');
+                    grid.className = 'td23-presets';
+                    panel.append(grid);
+                    for (const [i, [name, p]] of presets.entries()) {
+                        const b = button(grid, '', () => apply(p, name));
+                        const sample = document.createElement('strong');
+                        sample.textContent = ['1,000', '10 → 0', '100%', '$5,000', '1,284', '2,736'][i];
+                        const title = document.createElement('span');
+                        title.textContent = name;
+                        b.append(sample, title);
+                        b.classList.toggle('active', m.preset === name);
+                        b.setAttribute('aria-pressed', String(m.preset === name));
+                    }
+                    const fields = document.createElement('div');
+                    fields.className = 'td22-grid';
+                    panel.append(fields);
+                    function field(name, k, type, opts) { const l = document.createElement('label'); l.textContent = name; const n = document.createElement(opts ? 'select' : 'input'); if (opts) {
+                        for (const [v, t] of opts) {
+                            const op = document.createElement('option');
+                            op.value = v;
+                            op.textContent = t;
+                            n.append(op);
+                        }
+                    }
+                    else
+                        n.type = type; n.value = m[k] ?? ''; if (type === 'checkbox')
+                        n.checked = !!m[k]; if (type === 'number')
+                        n.step = 'any'; n.onchange = () => change(() => { m[k] = type === 'checkbox' ? n.checked : type === 'number' ? (k === 'decimals' ? Math.max(0, Math.min(8, Math.floor(+n.value))) : k === 'seconds' ? Math.max(.01, +n.value) : +n.value) : n.value; }); l.append(n); if (type === 'number') {
+                        const r = document.createElement('input');
+                        r.type = 'range';
+                        r.min = k === 'start' || k === 'end' || k === 'rate' ? Math.min(k === 'rate' ? -10000 : 0, +n.value) : k === 'seconds' ? .01 : 0;
+                        r.max = k === 'decimals' ? 8 : Math.max(k === 'rate' ? 10000 : k === 'seconds' ? 60 : 1000, +n.value);
+                        r.step = k === 'seconds' ? .01 : 1;
+                        r.value = n.value;
+                        r.setAttribute('aria-label', name + ' slider');
+                        r.oninput = () => n.value = r.value;
+                        r.onchange = () => n.onchange();
+                        const pair = document.createElement('span');
+                        pair.className = 'td29-number';
+                        pair.append(r, n);
+                        l.append(pair);
+                    } fields.append(l); }
+                    field('Method', 'mode', 'text', [['rate', 'Rate'], ['range', 'Start to end']]);
+                    field('Start', 'start', 'number');
+                    if (m.mode === 'rate')
+                        field('Rate / second', 'rate', 'number');
+                    else {
+                        field('End', 'end', 'number');
+                        field('Duration (s)', 'seconds', 'number');
+                    }
+                    const advanced = document.createElement('details');
+                    advanced.className = 'td24-advanced';
+                    const summary = document.createElement('summary');
+                    summary.textContent = 'Formatting';
+                    advanced.append(summary);
+                    panel.append(advanced);
+                    const format = document.createElement('div');
+                    format.className = 'td22-grid';
+                    advanced.append(format);
+                    field('Prefix', 'prefix', 'text');
+                    field('Suffix', 'suffix', 'text');
+                    field('Decimals', 'decimals', 'number');
+                    field('Separators', 'group', 'checkbox');
+                    for (let i = 0; i < 4; i++)
+                        format.prepend(fields.lastElementChild);
+                    const note = document.createElement('small');
+                    note.textContent = 'Follows the timeline · scrub to preview';
+                    panel.append(note);
+                    queueMicrotask(() => { if (!panel.isConnected)
+                        return; const mods = [...body.querySelectorAll('[data-mod-index34]')]; const idx = o.counterIndex34 ?? 0; const next = mods.find(n => +n.dataset.modIndex34 >= idx); if (next)
+                        body.insertBefore(panel, next);
+                    else if (mods.length)
+                        mods.at(-1).after(panel); });
+                }
+            }
             let bar3 = bar.cloneNode(false);
             body3.append(bar3);
             for (let [kind, name] of [['linear', 'Linear array'], ['radial', 'Radial array'], ['mirror', 'Mirror'], ['offset', 'Offset path'], ['round', 'Round corners'], ['zigzag', 'Zigzag'], ['roughen', 'Roughen'], ['twist', 'Twist'], ['bend', 'Bend'], ['taper', 'Taper'], ['bulge', 'Bulge / pinch'], ['pucker', 'Pucker & bloat'], ['trim', 'Trim path'], ['perspective', 'Perspective'], ['goo', 'Goo'], ['particles', 'Particle emitter'], ['reveal', 'Path reveal'], ['trail', 'Trail'], ['followPath', 'Follow path'], ['shatter', 'Shatter'], ['fracture', 'Fracture'], ['explode', 'Explode'], ['crumble', 'Crumble'], ['extrude', 'Extrude'], ['revolve', 'Revolve'], ['bevel', 'Bevel'], ['inflate', 'Inflate']]) {
@@ -7602,18 +8581,20 @@ function arrange54(a, axis, mode) {
                         Object.assign(m, { amount: 12, strength: 20 });
                     if (kind === 'reveal')
                         m.amount = 100;
-                    if (kind === 'followPath') Object.assign(m,{amount:0,angle:90,orient:true,reverse:false,guide:''});
+                    if (kind === 'followPath')
+                        Object.assign(m, { amount: 0, angle: 90, orient: true, reverse: false, guide: '' });
                     if (kind === 'trail')
                         Object.assign(m, { amount: 60, count: 8, life: .6 });
                 }));
                 b.dataset.modifier405 = kind;
                 b.title = name;
                 b.setAttribute('aria-label', 'Add ' + name);
-                b.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="' + ({ "goo": "M3 12C3 3 10 3 12 9C14 3 21 3 21 12S14 21 12 15C10 21 3 21 3 12Z", "particles": "M12 12L3 3M12 12L21 4M12 12L20 20M12 12L3 20M12 2v4M2 12h4", "reveal": "M3 20C20 20 3 4 21 4", "trail": "M3 19h3M8 15h5M15 8h6", "followPath":"M3 20C20 20 3 4 21 4m-5 0h5v5", "shatter": "M2 3l8 1-3 8zM13 2l9 4-8 6zM2 15l8-2-3 9zM14 15l8-4-2 11z", "fracture": "M3 3h18v18H3zM12 3l-2 7 5 5-3 6M3 9l7 1M15 15l6-4", "explode": "M9 9h6v6H9zM2 2l4 4M22 2l-4 4M2 22l4-4M22 22l-4-4", "crumble": "M3 2h18v10l-5-2-4 4-5-3-4 2zM5 17h3v3H5zM13 18h3v4h-3zM20 15h2v3h-2z", "linear": "M2 7h5v10H2zM10 7h5v10h-5zM18 7h4v10h-4z", "radial": "M10 2h4v5h-4zM17 10h5v4h-5zM10 17h4v5h-4zM2 10h5v4H2z", "mirror": "M12 2v20M9 5L2 12l7 7zM15 5l7 7-7 7z", "offset": "M3 3h18v18H3zM7 7h10v10H7z", "round": "M8 3h8q5 0 5 5v8q0 5-5 5H8q-5 0-5-5V8q0-5 5-5z", "zigzag": "M2 17l5-10 5 10 5-10 5 10", "roughen": "M3 7l4-3 4 2 4-3 6 4-2 5 3 5-6 4-5-2-5 2-3-5 2-4z", "twist": "M5 3q19 5 7 10T19 21M12 3q15 5 4 10t6 8", "bend": "M3 17Q12 0 21 17l-3 4Q12 8 6 21z", "taper": "M3 3l18 6v6L3 21z", "bulge": "M4 3q8 5 16 0-5 9 0 18-8-5-16 0 5-9 0-18z", "pucker": "M12 2q2 8 10 10-8 2-10 10-2-8-10-10 8-2 10-10z", "trim": "M12 3a9 9 0 1 1-9 9M3 9v3h3", "perspective": "M3 3l18 5v8L3 21zM9 5v14M15 7v10M3 12h18", "extrude": "M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10", "revolve": "M12 2v20M8 4q-8 8 0 16h8q8-8 0-16z", "bevel": "M6 3h12l3 3v12l-3 3H6l-3-3V6zM7 7h10v10H7z", "inflate": "M12 21C-8 8 6-3 12 7c6-10 20 1 0 14z" })[kind] + '"/></svg><span>' + name + '</span>';
+                b.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="' + ({ "goo": "M3 12C3 3 10 3 12 9C14 3 21 3 21 12S14 21 12 15C10 21 3 21 3 12Z", "particles": "M12 12L3 3M12 12L21 4M12 12L20 20M12 12L3 20M12 2v4M2 12h4", "reveal": "M3 20C20 20 3 4 21 4", "trail": "M3 19h3M8 15h5M15 8h6", "followPath": "M3 20C20 20 3 4 21 4m-5 0h5v5", "shatter": "M2 3l8 1-3 8zM13 2l9 4-8 6zM2 15l8-2-3 9zM14 15l8-4-2 11z", "fracture": "M3 3h18v18H3zM12 3l-2 7 5 5-3 6M3 9l7 1M15 15l6-4", "explode": "M9 9h6v6H9zM2 2l4 4M22 2l-4 4M2 22l4-4M22 22l-4-4", "crumble": "M3 2h18v10l-5-2-4 4-5-3-4 2zM5 17h3v3H5zM13 18h3v4h-3zM20 15h2v3h-2z", "linear": "M2 7h5v10H2zM10 7h5v10h-5zM18 7h4v10h-4z", "radial": "M10 2h4v5h-4zM17 10h5v4h-5zM10 17h4v5h-4zM2 10h5v4H2z", "mirror": "M12 2v20M9 5L2 12l7 7zM15 5l7 7-7 7z", "offset": "M3 3h18v18H3zM7 7h10v10H7z", "round": "M8 3h8q5 0 5 5v8q0 5-5 5H8q-5 0-5-5V8q0-5 5-5z", "zigzag": "M2 17l5-10 5 10 5-10 5 10", "roughen": "M3 7l4-3 4 2 4-3 6 4-2 5 3 5-6 4-5-2-5 2-3-5 2-4z", "twist": "M5 3q19 5 7 10T19 21M12 3q15 5 4 10t6 8", "bend": "M3 17Q12 0 21 17l-3 4Q12 8 6 21z", "taper": "M3 3l18 6v6L3 21z", "bulge": "M4 3q8 5 16 0-5 9 0 18-8-5-16 0 5-9 0-18z", "pucker": "M12 2q2 8 10 10-8 2-10 10-2-8-10-10 8-2 10-10z", "trim": "M12 3a9 9 0 1 1-9 9M3 9v3h3", "perspective": "M3 3l18 5v8L3 21zM9 5v14M15 7v10M3 12h18", "extrude": "M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10", "revolve": "M12 2v20M8 4q-8 8 0 16h8q8-8 0-16z", "bevel": "M6 3h12l3 3v12l-3 3H6l-3-3V6zM7 7h10v10H7z", "inflate": "M12 21C-8 8 6-3 12 7c6-10 20 1 0 14z" })[kind] + '"/></svg><span>' + name + '</span>';
             }
             (o.mods81 || []).forEach((m, i) => {
                 let d = document.createElement('section');
                 d.className = 'nd81-mod';
+                d.dataset.modIndex34 = i;
                 (is3(m.kind) ? body3 : body).append(d);
                 let row = document.createElement('div');
                 row.className = 'nd81-actions modifier-head-rc';
@@ -7625,18 +8606,30 @@ function arrange54(a, axis, mode) {
                 vis.setAttribute('aria-label', vis.title);
                 vis.setAttribute('aria-pressed', String(!!m.enabled));
                 button(row, '↑', () => change(() => {
-                    if (i)
+                    if (o.data21 && (o.counterIndex34 ?? 0) === i)
+                        o.counterIndex34 = i + 1;
+                    else if (i)
                         [o.mods81[i - 1], o.mods81[i]] = [m, o.mods81[i - 1]];
-                }));
+                })).disabled = i === 0 && (!o.data21 || (o.counterIndex34 ?? 0) !== 0);
                 button(row, '↓', () => change(() => {
-                    if (i < o.mods81.length - 1)
+                    if (o.data21 && (o.counterIndex34 ?? 0) === i + 1)
+                        o.counterIndex34 = i;
+                    else if (i < o.mods81.length - 1)
                         [o.mods81[i + 1], o.mods81[i]] = [m, o.mods81[i + 1]];
-                }));
+                })).disabled = i === o.mods81.length - 1 && (!o.data21 || (o.counterIndex34 ?? 0) !== i + 1);
                 button(row, '⧉', () => change(() => o.mods81.splice(i + 1, 0, a.clone(m)))).title = 'Duplicate effect';
-                button(row, '×', () => { a.commit(); o.mods81.splice(i, 1); for (const k of o.keys || []) {
-                    if (Array.isArray(k.properties429?.mods81))
-                        k.properties429.mods81.splice(i, 1);
-                } sig = ''; body.replaceChildren(); a.render(); draw(); }).title = 'Remove effect';
+                button(row, '×', () => {
+                    a.commit();
+                    o.mods81.splice(i, 1);
+                    for (const k of o.keys || []) {
+                        if (Array.isArray(k.properties429?.mods81))
+                            k.properties429.mods81.splice(i, 1);
+                    }
+                    sig = '';
+                    body.replaceChildren();
+                    a.render();
+                    draw();
+                }).title = 'Remove effect';
                 if (['extrude', 'revolve', 'bevel', 'inflate', 'primitive3d'].includes(m.kind)) {
                     if (m.primitive === 'Perspective Box') {
                         num(d, 'Depth', m.amount ?? 50, v => m.amount = v, 2, 85);
@@ -7670,14 +8663,22 @@ function arrange54(a, axis, mode) {
                     return;
                 }
                 if (m.kind === 'followPath') {
-                    const l=document.createElement('label'), q=document.createElement('select');l.textContent='Guide path';q.add(new Option('Choose path',''));
-                    for(const v of a.allObjects())if(v.type==='path'&&v.id!==o.id&&!a.locate(v.id)?.parents.some(p=>p.id===o.id))q.add(new Option(v.name||'Path',v.id));
-                    q.value=m.guide||'';q.onchange=()=>change(()=>m.guide=q.value);l.append(q);d.append(l);
-                    num(d,'Progress %',m.amount??0,v=>m.amount=v,0,100);
-                    num(d,'Rotation offset',m.angle??90,v=>m.angle=v,-180,180);
-                    button(d,m.orient===false?'Fixed rotation':'Orient to path',()=>change(()=>m.orient=m.orient===false));
-                    button(d,m.reverse?'Reverse':'Forward',()=>change(()=>m.reverse=!m.reverse));
-                    button(d,'Toggle guide visibility',()=>{const guide=a.locate(m.guide)?.o;if(guide)change(()=>guide.hidden=!guide.hidden);});
+                    const l = document.createElement('label'), q = document.createElement('select');
+                    l.textContent = 'Guide path';
+                    q.add(new Option('Choose path', ''));
+                    for (const v of a.allObjects())
+                        if (v.type === 'path' && v.id !== o.id && !a.locate(v.id)?.parents.some(p => p.id === o.id))
+                            q.add(new Option(v.name || 'Path', v.id));
+                    q.value = m.guide || '';
+                    q.onchange = () => change(() => m.guide = q.value);
+                    l.append(q);
+                    d.append(l);
+                    num(d, 'Progress %', m.amount ?? 0, v => m.amount = v, 0, 100);
+                    num(d, 'Rotation offset', m.angle ?? 90, v => m.angle = v, -180, 180);
+                    button(d, m.orient === false ? 'Fixed rotation' : 'Orient to path', () => change(() => m.orient = m.orient === false));
+                    button(d, m.reverse ? 'Reverse' : 'Forward', () => change(() => m.reverse = !m.reverse));
+                    button(d, 'Toggle guide visibility', () => { const guide = a.locate(m.guide)?.o; if (guide)
+                        change(() => guide.hidden = !guide.hidden); });
                     return;
                 }
                 if (m.kind === 'trail') {
@@ -7885,7 +8886,7 @@ function arrange54(a, axis, mode) {
             return down.call(this, e);
         };
         a.nodeConvert = function (curve) {
-            let p = this.nodePath(), i = p?.findIndex(x => x.idx === this.segment84);
+            let p = this.nodePath(), i = p?.findIndex(x => x.idx === this.segment84 && this.handle84 != null && this.nodeOwner === this.current()?.id);
             if (i > 0 && !['M', 'Z'].includes(p[i].c) && p[i - 1].v.length) {
                 let q = p[i].v.slice(-2), l = p[i - 1].v.slice(-2);
                 this.commit();
@@ -8505,7 +9506,10 @@ function arrange54(a, axis, mode) {
             desc.className = 'section90-desc';
             desc.textContent = v[1];
             text.append(title, desc);
-            el.append(icon, text);
+            const arrow = document.createElement('span');
+            arrow.className = 'td29-disclosure';
+            arrow.setAttribute('aria-hidden', 'true');
+            el.append(icon, text, arrow);
         });
     }
     setInterval(decorate, 250);
@@ -8535,7 +9539,8 @@ function arrange54(a, axis, mode) {
             let arr = fs[0].arr, os = fs.map(f => f.o), i = arr.indexOf(os[0]), g = a.make('g', {}, os);
             g.name = op;
             g.boolean391 = op;
-            for (const o of os.slice(1).reverse()) arr.splice(arr.indexOf(o), 1);
+            for (const o of os.slice(1).reverse())
+                arr.splice(arr.indexOf(o), 1);
             arr.splice(i, 1, g);
             a.selected = [g.id];
             if (a.expanded)
@@ -8558,18 +9563,24 @@ function arrange54(a, axis, mode) {
             const shapes = ns.map(n => silhouette(n, 'white'));
             function mask(suffix, content, background = false) {
                 const m = a.node('mask', { id: id + suffix, maskUnits: 'userSpaceOnUse', maskContentUnits: 'userSpaceOnUse', 'mask-type': 'luminance', x: -100000, y: -100000, width: 200000, height: 200000 });
-                if (background) m.append(a.node('rect', { x: -100000, y: -100000, width: 200000, height: 200000, fill: 'white' }));
-                m.append(...content); defs.append(m); return 'url(#' + id + suffix + ')';
+                if (background)
+                    m.append(a.node('rect', { x: -100000, y: -100000, width: 200000, height: 200000, fill: 'white' }));
+                m.append(...content);
+                defs.append(m);
+                return 'url(#' + id + suffix + ')';
             }
             function wrapped(n, url) { const w = a.node('g', { mask: url }); w.append(n); return w; }
             function black(n) { return silhouette(n, 'black'); }
             if (op === 'Subtract') {
                 ns[0].setAttribute('mask', mask('-subtract', shapes.slice(1).map(black), true));
-            } else if (op === 'Intersect') {
+            }
+            else if (op === 'Intersect') {
                 let content = shapes[1].cloneNode(true);
-                for (let i = 2; i < shapes.length; i++) content = wrapped(content, mask('-intersect-' + i, [shapes[i].cloneNode(true)]));
+                for (let i = 2; i < shapes.length; i++)
+                    content = wrapped(content, mask('-intersect-' + i, [shapes[i].cloneNode(true)]));
                 ns[0].setAttribute('mask', mask('-intersection', [content]));
-            } else if (op === 'Exclude') {
+            }
+            else if (op === 'Exclude') {
                 // Build odd parity using (previous minus next) union (next minus previous).
                 let parity = mask('-parity-0', [shapes[0].cloneNode(true)]);
                 for (let i = 1; i < shapes.length; i++) {
@@ -8581,7 +9592,8 @@ function arrange54(a, axis, mode) {
                 }
                 ns.forEach(n => n.setAttribute('mask', parity));
             }
-            if (op !== 'Exclude') ns.slice(1).forEach(n => n.setAttribute('display', 'none'));
+            if (op !== 'Exclude')
+                ns.slice(1).forEach(n => n.setAttribute('display', 'none'));
             g.append(defs);
             return g;
         };
@@ -10184,9 +11196,11 @@ const tdShapes420 = ["Perspective Box", "Cylinder", "Cone", "Pyramid", "Triangul
         add(text(title[1].toUpperCase(), 32, 43, 22, '#e7e4f4'));
         add(text(title[2], 32, 68, 13, '#a7a6c0'));
         if (k === 'tree432') {
-            W = 800; H = 600; duration = 8;
-            Object.assign(bg.attrs, {width: W, height: H, fill: '#060036'});
-            const flight = [{"id": "nnci6g3hk2pmx2awyck", "name": "Heart flight path", "type": "path", "attrs": {"fill": "none", "stroke": "#8b5cf6", "stroke-width": 3, "stroke-linecap": "round", "stroke-linejoin": "round", "d": "M -110 490 C 65 490 300 500 400 420 C 485 352 610 270 610 190 C 610 65 465 65 400 160 C 335 65 190 65 190 190 C 190 270 315 352 400 420 C 500 500 735 490 910 490"}, "children": [], "x": 0, "y": 0, "rotation": 0, "scale": 1, "opacity": 1, "keys": [{"t": 0, "ease": "linear", "x": 0, "y": 0, "rotation": 0, "scale": 1, "opacity": 1, "d": "M -110 490 C 65 490 300 500 400 420 C 485 352 610 270 610 190 C 610 65 465 65 400 160 C 335 65 190 65 190 190 C 190 270 315 352 400 420 C 500 500 735 490 910 490", "properties429": {"attrs": {"fill": "none", "stroke": "#8b5cf6", "stroke-width": 3, "stroke-linecap": "round", "stroke-linejoin": "round", "d": "M -110 490 C 65 490 300 500 400 420 C 485 352 610 270 610 190 C 610 65 465 65 400 160 C 335 65 190 65 190 190 C 190 270 315 352 400 420 C 500 500 735 490 910 490"}, "mods81": [{"kind": "reveal", "enabled": true, "count": 4, "dx": 0, "dy": 0, "angle": 0, "amount": 0, "frequency": 8, "phase": 0}, {"kind": "particles", "enabled": true, "count": 65, "dx": 0, "dy": 0, "angle": -90, "amount": 100, "frequency": 8, "phase": 0, "preset": "Magic", "speed": 85, "size": 4, "life": 1.4, "gravity": -20, "color": "#bc8cff", "shape": "star", "spread": 360, "wind": 0, "source": "Path tip", "seed": 1, "spin": 90, "glow": 0}]}}, {"t": 8, "ease": "linear", "x": 0, "y": 0, "rotation": 0, "scale": 1, "opacity": 1, "d": "M -110 490 C 65 490 300 500 400 420 C 485 352 610 270 610 190 C 610 65 465 65 400 160 C 335 65 190 65 190 190 C 190 270 315 352 400 420 C 500 500 735 490 910 490", "properties429": {"attrs": {"fill": "none", "stroke": "#8b5cf6", "stroke-width": 3, "stroke-linecap": "round", "stroke-linejoin": "round", "d": "M -110 490 C 65 490 300 500 400 420 C 485 352 610 270 610 190 C 610 65 465 65 400 160 C 335 65 190 65 190 190 C 190 270 315 352 400 420 C 500 500 735 490 910 490"}, "mods81": [{"kind": "reveal", "enabled": true, "count": 4, "dx": 0, "dy": 0, "angle": 0, "amount": 100, "frequency": 8, "phase": 0}, {"kind": "particles", "enabled": true, "count": 65, "dx": 0, "dy": 0, "angle": -90, "amount": 100, "frequency": 8, "phase": 0, "preset": "Magic", "speed": 85, "size": 4, "life": 1.4, "gravity": -20, "color": "#bc8cff", "shape": "star", "spread": 360, "wind": 0, "source": "Path tip", "seed": 1, "spin": 90, "glow": 0}]}}], "hidden": false, "locked": false, "mods81": [{"kind": "reveal", "enabled": true, "count": 4, "dx": 0, "dy": 0, "angle": 0, "amount": 0, "frequency": 8, "phase": 0}, {"kind": "particles", "enabled": true, "count": 65, "dx": 0, "dy": 0, "angle": -90, "amount": 100, "frequency": 8, "phase": 0, "preset": "Magic", "speed": 85, "size": 4, "life": 1.4, "gravity": -20, "color": "#bc8cff", "shape": "star", "spread": 360, "wind": 0, "source": "Path tip", "seed": 1, "spin": 90, "glow": 0}]}, {"id": "bnrn3764t3kmx2b3kkh", "name": "Paper airplane", "type": "g", "attrs": {}, "children": [{"id": "tu7i9tpw1s8mx2b0yo9", "name": "Triangle", "type": "path", "attrs": {"fill": "#c6ccff", "stroke": "none", "stroke-width": 3, "stroke-linecap": "round", "stroke-linejoin": "round", "d": "M 416.19277 231.78451 L 416.13902 331.60669 L 347.21019 372.36623 Z "}, "children": [], "x": -16.65057374420877, "y": -2.07537841796875, "rotation": 0, "scale": 1, "opacity": 1, "keys": [], "hidden": false, "locked": false}, {"id": "6s3vnuofomrmx2b2wsl", "name": "Triangle copy", "type": "path", "attrs": {"fill": "#9387ff", "stroke": "none", "stroke-width": 3, "stroke-linecap": "round", "stroke-linejoin": "round", "d": "M 416.19277 231.78451 L 486.09095 372.36623 L 416.13902 331.60669 Z "}, "children": [], "x": -17.427544849593062, "y": -2.9837799072265625, "rotation": 0, "scale": 1, "opacity": 1, "keys": [], "hidden": false, "locked": false}], "x": 0, "y": 0, "rotation": 0, "scale": 1, "opacity": 1, "keys": [{"t": 0, "ease": "linear", "x": 0, "y": 0, "rotation": 0, "scale": 1, "opacity": 1, "stretchX": 0.32, "stretchY": 0.42, "properties429": {"attrs": {}, "mods81": [{"kind": "followPath", "enabled": true, "count": 4, "dx": 0, "dy": 0, "angle": 90, "amount": 0, "frequency": 8, "phase": 0, "orient": true, "reverse": false, "guide": "nnci6g3hk2pmx2awyck"}, {"kind": "trail", "enabled": true, "count": 8, "dx": 0, "dy": 0, "angle": 0, "amount": 60, "frequency": 8, "phase": 0, "life": 0.6}]}}, {"t": 8, "ease": "linear", "x": 0, "y": 0, "rotation": 0, "scale": 1, "opacity": 1, "stretchX": 0.32, "stretchY": 0.42, "properties429": {"attrs": {}, "mods81": [{"kind": "followPath", "enabled": true, "count": 4, "dx": 0, "dy": 0, "angle": 90, "amount": 100, "frequency": 8, "phase": 0, "orient": true, "reverse": false, "guide": "nnci6g3hk2pmx2awyck"}, {"kind": "trail", "enabled": true, "count": 8, "dx": 0, "dy": 0, "angle": 0, "amount": 60, "frequency": 8, "phase": 0, "life": 0.6}]}}], "hidden": false, "locked": false, "pivot": {"x": 400, "y": 300}, "stretchX": 0.32, "stretchY": 0.42, "mods81": [{"kind": "followPath", "enabled": true, "count": 4, "dx": 0, "dy": 0, "angle": 90, "amount": 0, "frequency": 8, "phase": 0, "orient": true, "reverse": false, "guide": "nnci6g3hk2pmx2awyck"}, {"kind": "trail", "enabled": true, "count": 8, "dx": 0, "dy": 0, "angle": 0, "amount": 60, "frequency": 8, "phase": 0, "life": 0.6}]}];
+            W = 800;
+            H = 600;
+            duration = 8;
+            Object.assign(bg.attrs, { width: W, height: H, fill: '#060036' });
+            const flight = [{ "id": "nnci6g3hk2pmx2awyck", "name": "Heart flight path", "type": "path", "attrs": { "fill": "none", "stroke": "#8b5cf6", "stroke-width": 3, "stroke-linecap": "round", "stroke-linejoin": "round", "d": "M -110 490 C 65 490 300 500 400 420 C 485 352 610 270 610 190 C 610 65 465 65 400 160 C 335 65 190 65 190 190 C 190 270 315 352 400 420 C 500 500 735 490 910 490" }, "children": [], "x": 0, "y": 0, "rotation": 0, "scale": 1, "opacity": 1, "keys": [{ "t": 0, "ease": "linear", "x": 0, "y": 0, "rotation": 0, "scale": 1, "opacity": 1, "d": "M -110 490 C 65 490 300 500 400 420 C 485 352 610 270 610 190 C 610 65 465 65 400 160 C 335 65 190 65 190 190 C 190 270 315 352 400 420 C 500 500 735 490 910 490", "properties429": { "attrs": { "fill": "none", "stroke": "#8b5cf6", "stroke-width": 3, "stroke-linecap": "round", "stroke-linejoin": "round", "d": "M -110 490 C 65 490 300 500 400 420 C 485 352 610 270 610 190 C 610 65 465 65 400 160 C 335 65 190 65 190 190 C 190 270 315 352 400 420 C 500 500 735 490 910 490" }, "mods81": [{ "kind": "reveal", "enabled": true, "count": 4, "dx": 0, "dy": 0, "angle": 0, "amount": 0, "frequency": 8, "phase": 0 }, { "kind": "particles", "enabled": true, "count": 65, "dx": 0, "dy": 0, "angle": -90, "amount": 100, "frequency": 8, "phase": 0, "preset": "Magic", "speed": 85, "size": 4, "life": 1.4, "gravity": -20, "color": "#bc8cff", "shape": "star", "spread": 360, "wind": 0, "source": "Path tip", "seed": 1, "spin": 90, "glow": 0 }] } }, { "t": 8, "ease": "linear", "x": 0, "y": 0, "rotation": 0, "scale": 1, "opacity": 1, "d": "M -110 490 C 65 490 300 500 400 420 C 485 352 610 270 610 190 C 610 65 465 65 400 160 C 335 65 190 65 190 190 C 190 270 315 352 400 420 C 500 500 735 490 910 490", "properties429": { "attrs": { "fill": "none", "stroke": "#8b5cf6", "stroke-width": 3, "stroke-linecap": "round", "stroke-linejoin": "round", "d": "M -110 490 C 65 490 300 500 400 420 C 485 352 610 270 610 190 C 610 65 465 65 400 160 C 335 65 190 65 190 190 C 190 270 315 352 400 420 C 500 500 735 490 910 490" }, "mods81": [{ "kind": "reveal", "enabled": true, "count": 4, "dx": 0, "dy": 0, "angle": 0, "amount": 100, "frequency": 8, "phase": 0 }, { "kind": "particles", "enabled": true, "count": 65, "dx": 0, "dy": 0, "angle": -90, "amount": 100, "frequency": 8, "phase": 0, "preset": "Magic", "speed": 85, "size": 4, "life": 1.4, "gravity": -20, "color": "#bc8cff", "shape": "star", "spread": 360, "wind": 0, "source": "Path tip", "seed": 1, "spin": 90, "glow": 0 }] } }], "hidden": false, "locked": false, "mods81": [{ "kind": "reveal", "enabled": true, "count": 4, "dx": 0, "dy": 0, "angle": 0, "amount": 0, "frequency": 8, "phase": 0 }, { "kind": "particles", "enabled": true, "count": 65, "dx": 0, "dy": 0, "angle": -90, "amount": 100, "frequency": 8, "phase": 0, "preset": "Magic", "speed": 85, "size": 4, "life": 1.4, "gravity": -20, "color": "#bc8cff", "shape": "star", "spread": 360, "wind": 0, "source": "Path tip", "seed": 1, "spin": 90, "glow": 0 }] }, { "id": "bnrn3764t3kmx2b3kkh", "name": "Paper airplane", "type": "g", "attrs": {}, "children": [{ "id": "tu7i9tpw1s8mx2b0yo9", "name": "Triangle", "type": "path", "attrs": { "fill": "#c6ccff", "stroke": "none", "stroke-width": 3, "stroke-linecap": "round", "stroke-linejoin": "round", "d": "M 416.19277 231.78451 L 416.13902 331.60669 L 347.21019 372.36623 Z " }, "children": [], "x": -16.65057374420877, "y": -2.07537841796875, "rotation": 0, "scale": 1, "opacity": 1, "keys": [], "hidden": false, "locked": false }, { "id": "6s3vnuofomrmx2b2wsl", "name": "Triangle copy", "type": "path", "attrs": { "fill": "#9387ff", "stroke": "none", "stroke-width": 3, "stroke-linecap": "round", "stroke-linejoin": "round", "d": "M 416.19277 231.78451 L 486.09095 372.36623 L 416.13902 331.60669 Z " }, "children": [], "x": -17.427544849593062, "y": -2.9837799072265625, "rotation": 0, "scale": 1, "opacity": 1, "keys": [], "hidden": false, "locked": false }], "x": 0, "y": 0, "rotation": 0, "scale": 1, "opacity": 1, "keys": [{ "t": 0, "ease": "linear", "x": 0, "y": 0, "rotation": 0, "scale": 1, "opacity": 1, "stretchX": 0.32, "stretchY": 0.42, "properties429": { "attrs": {}, "mods81": [{ "kind": "followPath", "enabled": true, "count": 4, "dx": 0, "dy": 0, "angle": 90, "amount": 0, "frequency": 8, "phase": 0, "orient": true, "reverse": false, "guide": "nnci6g3hk2pmx2awyck" }, { "kind": "trail", "enabled": true, "count": 8, "dx": 0, "dy": 0, "angle": 0, "amount": 60, "frequency": 8, "phase": 0, "life": 0.6 }] } }, { "t": 8, "ease": "linear", "x": 0, "y": 0, "rotation": 0, "scale": 1, "opacity": 1, "stretchX": 0.32, "stretchY": 0.42, "properties429": { "attrs": {}, "mods81": [{ "kind": "followPath", "enabled": true, "count": 4, "dx": 0, "dy": 0, "angle": 90, "amount": 100, "frequency": 8, "phase": 0, "orient": true, "reverse": false, "guide": "nnci6g3hk2pmx2awyck" }, { "kind": "trail", "enabled": true, "count": 8, "dx": 0, "dy": 0, "angle": 0, "amount": 60, "frequency": 8, "phase": 0, "life": 0.6 }] } }], "hidden": false, "locked": false, "pivot": { "x": 400, "y": 300 }, "stretchX": 0.32, "stretchY": 0.42, "mods81": [{ "kind": "followPath", "enabled": true, "count": 4, "dx": 0, "dy": 0, "angle": 90, "amount": 0, "frequency": 8, "phase": 0, "orient": true, "reverse": false, "guide": "nnci6g3hk2pmx2awyck" }, { "kind": "trail", "enabled": true, "count": 8, "dx": 0, "dy": 0, "angle": 0, "amount": 60, "frequency": 8, "phase": 0, "life": 0.6 }] }];
             items.push(...flight);
         }
         if (k === 'goo432') {
@@ -10265,12 +11279,25 @@ const tdShapes420 = ["Perspective Box", "Cylinder", "Cone", "Pyramid", "Triangul
                             continue;
                         let svg = this.node('svg', { viewBox: `0 0 ${d.W} ${d.H}`, width: '100%', height: '100%', overflow: 'hidden' });
                         const originalLocate = this.locate;
-                        if (k === 'tree432') this.locate = function(id) {
-                            function find(list, parents = []) { for (const o of list) { if (o.id === id) return {o, parents}; const f = find(o.children || [], [...parents, o]); if (f) return f; } return null; }
-                            return find(d.items) || originalLocate.call(this, id);
-                        };
-                        try { for (let o of d.items) svg.append(this.element(o, still ? (k === 'tree432' ? 4.8 : 0) : now / 1000 % d.duration)); }
-                        finally { if (k === 'tree432') this.locate = originalLocate; }
+                        if (k === 'tree432')
+                            this.locate = function (id) {
+                                function find(list, parents = []) { for (const o of list) {
+                                    if (o.id === id)
+                                        return { o, parents };
+                                    const f = find(o.children || [], [...parents, o]);
+                                    if (f)
+                                        return f;
+                                } return null; }
+                                return find(d.items) || originalLocate.call(this, id);
+                            };
+                        try {
+                            for (let o of d.items)
+                                svg.append(this.element(o, still ? (k === 'tree432' ? 4.8 : 0) : now / 1000 % d.duration));
+                        }
+                        finally {
+                            if (k === 'tree432')
+                                this.locate = originalLocate;
+                        }
                         host.replaceChildren(svg);
                     }
                 }
@@ -10282,8 +11309,8 @@ const tdShapes420 = ["Perspective Box", "Cylinder", "Cone", "Pyramid", "Triangul
 /* 0.4.36 exclusive on-demand demo playback */
 const tdPreview435 = (() => {
     let callbacks = [], active = null, raf = 0, started = 0, last = -Infinity, stills = 0;
-    const selector = '.demo-grid [data-preview],.demo-grid [data-motion432]';
-    function key(h) { return h.dataset.preview || h.dataset.motion432; }
+    const selector = '.demo-grid [data-preview],.demo-grid [data-motion432],.demo-grid [data-counter-preview]';
+    function key(h) { return h.dataset.preview || h.dataset.motion432 || h.dataset.counterPreview; }
     function buttons() { document.querySelectorAll('.demo-play435').forEach(b => { let on = b.dataset.demo === active; b.textContent = on ? '❚❚ Pause preview' : '▶ Play preview'; b.setAttribute('aria-pressed', String(on)); }); }
     function stop() {
         if (raf)
@@ -10293,6 +11320,12 @@ const tdPreview435 = (() => {
         buttons();
     }
     function draw(k, t, still) {
+        // Counter thumbnail mirrors the 15-second timeline demo at 2,736 lives/sec.
+        // Use the shared preview clock so only one demo plays at a time.
+        if (k === 'animal22') {
+            const value = document.querySelector('[data-counter-value="animal22"]');
+            if (value) value.textContent = Math.floor((still ? 0 : (t / 1000) % 15) * 2736).toLocaleString('en-US');
+        }
         for (let cb of callbacks) {
             try {
                 cb(t, k, still);
@@ -10361,37 +11394,61 @@ const tdPreview435 = (() => {
     });
     return { reset, register };
 })();
-(function () { const start = performance.now(); function frame() { const el = document.getElementById('td-loader445'), a = window.touchDrawer; if (!el)
-    return; const root = document.querySelector('[data-touchdrawer]'); function hide() { el.hidden = true; if (root)
-    root.inert = false; } if (root)
-    root.inert = true; if (tdStartup445.booted && !tdStartup445.pending && a && document.querySelector('.anim-page61') && !tdStartup445.failed) {
-    for (const [name, label] of [['createProject', 'Creating project…'], ['loadDemo', 'Loading demo…'], ['load', 'Opening file…']]) {
-        const old = a[name];
-        if (typeof old !== 'function')
-            continue;
-        a[name] = function (...args) { if (this !== a)
-            return old.apply(this, args); el.hidden = false; el.querySelector('p').textContent = label; if (root)
-            root.inert = true; return new Promise((resolve, reject) => requestAnimationFrame(() => requestAnimationFrame(async () => { try {
-            resolve(await old.apply(this, args));
+(function () {
+    const start = performance.now();
+    function frame() {
+        const el = document.getElementById('td-loader445'), a = window.touchDrawer;
+        if (!el)
+            return;
+        const root = document.querySelector('[data-touchdrawer]');
+        function hide() {
+            el.hidden = true;
+            if (root)
+                root.inert = false;
         }
-        catch (e) {
-            console.error(e);
-            this.status = 'Unable to open project';
-            reject(e);
+        if (root)
+            root.inert = true;
+        if (tdStartup445.booted && !tdStartup445.pending && a && document.querySelector('.anim-page61') && !tdStartup445.failed) {
+            for (const [name, label] of [['createProject', 'Creating project…'], ['loadDemo', 'Loading demo…'], ['load', 'Opening file…']]) {
+                const old = a[name];
+                if (typeof old !== 'function')
+                    continue;
+                a[name] = function (...args) {
+                    if (this !== a)
+                        return old.apply(this, args);
+                    el.hidden = false;
+                    el.querySelector('p').textContent = label;
+                    if (root)
+                        root.inert = true;
+                    return new Promise((resolve, reject) => requestAnimationFrame(() => requestAnimationFrame(async () => {
+                        try {
+                            resolve(await old.apply(this, args));
+                        }
+                        catch (e) {
+                            console.error(e);
+                            this.status = 'Unable to open project';
+                            reject(e);
+                        }
+                        finally {
+                            requestAnimationFrame(hide);
+                        }
+                    })));
+                };
+            }
+            hide();
+            return;
         }
-        finally {
-            requestAnimationFrame(hide);
-        } }))); };
+        if (performance.now() - start > 12000 || tdStartup445.failed) {
+            el.querySelector('p').textContent = 'Workspace initialization incomplete. Reload or continue.';
+            const b = el.querySelector('button');
+            b.hidden = false;
+            b.onclick = hide;
+            return;
+        }
+        requestAnimationFrame(frame);
     }
-    hide();
-    return;
-} if (performance.now() - start > 12000 || tdStartup445.failed) {
-    el.querySelector('p').textContent = 'Workspace initialization incomplete. Reload or continue.';
-    const b = el.querySelector('button');
-    b.hidden = false;
-    b.onclick = hide;
-    return;
-} requestAnimationFrame(frame); } requestAnimationFrame(frame); })();
+    requestAnimationFrame(frame);
+})();
 /* RC2 timeline selection and transactional retiming. */
 (function () {
     const previous = drawer, eps = 1e-6;
@@ -10409,31 +11466,42 @@ const tdPreview435 = (() => {
             // Clear selection without changing the playhead or copied keys.
             clearKeySelectionRC2() { this.keySelectionRC2 = []; },
             keySelectedRC2(o, k, kind, track, prop) { return this.keySelectionRC2.some(r => r.id === o.id && same(r.t, k.t) && r.kind === kind && r.track === track && r.prop === prop); },
-            keyEntriesRC2() { const out = [], seen = new Set(), all = this.allObjects(); for (const r of this.keySelectionRC2) {
-                const o = all.find(n => n.id === r.id);
-                if (!o)
-                    continue;
-                const walk = n => [n, ...(n.children || []).flatMap(walk)];
-                for (const n of r.kind === 'summary' ? walk(o) : [o]) {
-                    if (this.isLocked(n))
+            keyEntriesRC2() {
+                const out = [], seen = new Set(), all = this.allObjects();
+                for (const r of this.keySelectionRC2) {
+                    const o = all.find(n => n.id === r.id);
+                    if (!o)
                         continue;
-                    const list = n.keys;
-                    for (const key of list || []) {
-                        if (!same(key.t, r.t) || seen.has(key) || (r.kind === 'property' && !(r.prop in key)))
+                    const walk = n => [n, ...(n.children || []).flatMap(walk)];
+                    for (const n of r.kind === 'summary' ? walk(o) : [o]) {
+                        if (this.isLocked(n))
                             continue;
-                        seen.add(key);
-                        out.push({ id: n.id, track: null, list, key });
+                        const list = n.keys;
+                        for (const key of list || []) {
+                            if (!same(key.t, r.t) || seen.has(key) || (r.kind === 'property' && !(r.prop in key)))
+                                continue;
+                            seen.add(key);
+                            out.push({ id: n.id, track: null, list, key });
+                        }
                     }
                 }
-            } return out; },
-            keyTapRC2(o, k, kind, track, prop, e) { if (Date.now() < suppress)
-                return false; const r = this.keyRefRC2(o, k, kind, track, prop); if (this.keyMultiRC2 || e.shiftKey || e.ctrlKey || e.metaKey) {
-                if (this.keySelectedRC2(o, k, kind, track, prop))
-                    this.keySelectionRC2 = this.keySelectionRC2.filter(x => !(x.id === r.id && same(x.t, r.t) && x.kind === r.kind && x.track === r.track && x.prop === r.prop));
-                else
-                    this.keySelectionRC2 = [...this.keySelectionRC2, r];
-                return false;
-            } this.keySelectionRC2 = [r]; this.keyBatchRC2 = null; return true; },
+                return out;
+            },
+            keyTapRC2(o, k, kind, track, prop, e) {
+                if (Date.now() < suppress)
+                    return false;
+                const r = this.keyRefRC2(o, k, kind, track, prop);
+                if (this.keyMultiRC2 || e.shiftKey || e.ctrlKey || e.metaKey) {
+                    if (this.keySelectedRC2(o, k, kind, track, prop))
+                        this.keySelectionRC2 = this.keySelectionRC2.filter(x => !(x.id === r.id && same(x.t, r.t) && x.kind === r.kind && x.track === r.track && x.prop === r.prop));
+                    else
+                        this.keySelectionRC2 = [...this.keySelectionRC2, r];
+                    return false;
+                }
+                this.keySelectionRC2 = [r];
+                this.keyBatchRC2 = null;
+                return true;
+            },
             keyDownRC2(e, o, k, kind, track, prop) {
                 if (e.button !== 0 || this.isLocked(o) || this.playing || gesture)
                     return;
@@ -10473,9 +11541,15 @@ const tdPreview435 = (() => {
                                         g.targets.push(key.t);
                 };
                 const timer = setTimeout(activate, 250);
-                function apply(delta, time) { for (const x of g.entries)
-                    x.key.t = x.t + delta; for (const list of new Set(g.entries.map(x => x.list)))
-                    list.sort((a, b) => a.t - b.t); app.keySelectionRC2 = g.refs.map(r => ({ ...r, t: r.t + delta })); app.worldCache68 = null; app.seek(time); }
+                function apply(delta, time) {
+                    for (const x of g.entries)
+                        x.key.t = x.t + delta;
+                    for (const list of new Set(g.entries.map(x => x.list)))
+                        list.sort((a, b) => a.t - b.t);
+                    app.keySelectionRC2 = g.refs.map(r => ({ ...r, t: r.t + delta }));
+                    app.worldCache68 = null;
+                    app.seek(time);
+                }
                 function preview() {
                     g.raf = 0;
                     if (!g.active || !g.entries.length)
@@ -10501,13 +11575,18 @@ const tdPreview435 = (() => {
                     apply(delta, g.time);
                     g.delta = delta;
                 }
-                function move(ev) { if (ev.pointerId !== g.id)
-                    return; g.dx = ev.clientX - g.x; if (!g.active && Math.abs(g.dx) > 5)
-                    activate(); if (g.active) {
-                    ev.preventDefault();
-                    if (!g.raf)
-                        g.raf = requestAnimationFrame(preview);
-                } }
+                function move(ev) {
+                    if (ev.pointerId !== g.id)
+                        return;
+                    g.dx = ev.clientX - g.x;
+                    if (!g.active && Math.abs(g.dx) > 5)
+                        activate();
+                    if (g.active) {
+                        ev.preventDefault();
+                        if (!g.raf)
+                            g.raf = requestAnimationFrame(preview);
+                    }
+                }
                 function finish(ev) {
                     if (ev.pointerId !== g.id)
                         return;
@@ -10541,68 +11620,115 @@ const tdPreview435 = (() => {
                 window.addEventListener('pointerup', finish, true);
                 window.addEventListener('pointercancel', finish, true);
             },
-            keyDeleteRC2() { const entries = this.keyEntriesRC2(); if (!entries.length)
-                return; this.commit(); for (const e of entries)
-                e.list.splice(e.list.indexOf(e.key), 1); this.keySelectionRC2 = []; this.worldCache68 = null; this.render(); },
-            keyCopyRC2() { const entries = this.keyEntriesRC2(); if (!entries.length)
-                return; const start = Math.min(...entries.map(e => e.key.t)); this.keyBatchRC2 = entries.map(e => ({ id: e.id, track: e.track, key: this.clone(e.key), offset: e.key.t - start })); this.status = entries.length + ' keys copied'; },
-            keyPasteRC2() { const all = this.allObjects(), batch = this.keyBatchRC2 || [], fps = Math.max(1, Number(this.fps) || 24), start = Math.round(this.time * fps) / fps; const entries = batch.map(e => { const o = all.find(n => n.id === e.id); return { o, list: o?.keys, key: { ...this.clone(e.key), t: start + e.offset } }; }); if (!entries.length || entries.some(e => !e.list || this.isLocked(e.o) || e.key.t > this.duration + eps || e.list.some(k => same(k.t, e.key.t)))) {
-                this.status = 'Cannot paste: locked, missing or occupied keyframes';
-                return;
-            } this.commit(); for (const e of entries)
-                e.list.push(e.key); for (const list of new Set(entries.map(e => e.list)))
-                list.sort((a, b) => a.t - b.t); this.keySelectionRC2 = []; this.worldCache68 = null; this.render(); }
+            keyDeleteRC2() {
+                const entries = this.keyEntriesRC2();
+                if (!entries.length)
+                    return;
+                this.commit();
+                for (const e of entries)
+                    e.list.splice(e.list.indexOf(e.key), 1);
+                this.keySelectionRC2 = [];
+                this.worldCache68 = null;
+                this.render();
+            },
+            keyCopyRC2() {
+                const entries = this.keyEntriesRC2();
+                if (!entries.length)
+                    return;
+                const start = Math.min(...entries.map(e => e.key.t));
+                this.keyBatchRC2 = entries.map(e => ({ id: e.id, track: e.track, key: this.clone(e.key), offset: e.key.t - start }));
+                this.status = entries.length + ' keys copied';
+            },
+            keyPasteRC2() {
+                const all = this.allObjects(), batch = this.keyBatchRC2 || [], fps = Math.max(1, Number(this.fps) || 24), start = Math.round(this.time * fps) / fps;
+                const entries = batch.map(e => { const o = all.find(n => n.id === e.id); return { o, list: o?.keys, key: { ...this.clone(e.key), t: start + e.offset } }; });
+                if (!entries.length || entries.some(e => !e.list || this.isLocked(e.o) || e.key.t > this.duration + eps || e.list.some(k => same(k.t, e.key.t)))) {
+                    this.status = 'Cannot paste: locked, missing or occupied keyframes';
+                    return;
+                }
+                this.commit();
+                for (const e of entries)
+                    e.list.push(e.key);
+                for (const list of new Set(entries.map(e => e.list)))
+                    list.sort((a, b) => a.t - b.t);
+                this.keySelectionRC2 = [];
+                this.worldCache68 = null;
+                this.render();
+            }
         });
     };
 })();
 /* Text outlining: exact glyph outlines from a user-selected matching font. */
-(function () { const timer = setInterval(() => { const a = window.touchDrawer; if (!a)
-    return; clearInterval(timer); a.outlineTextFromDock = function () { const app = this, o = app.current(); if (!o || o.type !== 'text' || app.isLocked(o))
-    return; const input = document.createElement('input'); input.type = 'file'; input.accept = '.ttf,.otf'; input.onchange = async () => { try {
-    const file = input.files?.[0];
-    if (!file)
-        return;
-    if (!window.opentype) {
-        await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = 'https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.min.js'; script.onload = resolve; script.onerror = () => reject(Error('Font parser could not load')); document.head.append(script); });
-    }
-    const font = window.opentype.parse(await file.arrayBuffer());
-    if (app.current() !== o || app.isLocked(o) || o.type !== 'text')
-        throw Error('Text selection changed');
-    if (o.keys?.length)
-        throw Error('Outline text before adding animation keyframes');
-    const at = o.attrs, size = +(at['font-size'] || 32), text = o.text || '', width = font.getAdvanceWidth(text, size), anchor = at['text-anchor'], x = +(at.x || 0) - (anchor === 'middle' ? width / 2 : anchor === 'end' ? width : 0), path = font.getPath(text, x, +(at.y || 0), size);
-    if (!path.commands.length)
-        throw Error('No glyph outlines');
-    app.commit();
-    o.type = 'path';
-    at.d = path.toPathData(3);
-    for (const k of ['x', 'y', 'font-family', 'font-size', 'font-weight', 'font-style', 'text-anchor', 'dominant-baseline', 'letter-spacing'])
-        delete at[k];
-    delete o.text;
-    app.render();
-}
-catch (e) {
-    alert('Unable to outline text: ' + e.message);
-} }; input.click(); }; }, 100); })();
+(function () {
+    const timer = setInterval(() => {
+        const a = window.touchDrawer;
+        if (!a)
+            return;
+        clearInterval(timer);
+        a.outlineTextFromDock = function () {
+            const app = this, o = app.current();
+            if (!o || o.type !== 'text' || app.isLocked(o))
+                return;
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.accept = '.ttf,.otf';
+            input.onchange = async () => {
+                try {
+                    const file = input.files?.[0];
+                    if (!file)
+                        return;
+                    if (!window.opentype) {
+                        await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = 'https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.min.js'; script.onload = resolve; script.onerror = () => reject(Error('Font parser could not load')); document.head.append(script); });
+                    }
+                    const font = window.opentype.parse(await file.arrayBuffer());
+                    if (app.current() !== o || app.isLocked(o) || o.type !== 'text')
+                        throw Error('Text selection changed');
+                    if (o.keys?.length)
+                        throw Error('Outline text before adding animation keyframes');
+                    const at = o.attrs, size = +(at['font-size'] || 32), text = o.text || '', width = font.getAdvanceWidth(text, size), anchor = at['text-anchor'], x = +(at.x || 0) - (anchor === 'middle' ? width / 2 : anchor === 'end' ? width : 0), path = font.getPath(text, x, +(at.y || 0), size);
+                    if (!path.commands.length)
+                        throw Error('No glyph outlines');
+                    app.commit();
+                    o.type = 'path';
+                    at.d = path.toPathData(3);
+                    for (const k of ['x', 'y', 'font-family', 'font-size', 'font-weight', 'font-style', 'text-anchor', 'dominant-baseline', 'letter-spacing'])
+                        delete at[k];
+                    delete o.text;
+                    app.render();
+                }
+                catch (e) {
+                    alert('Unable to outline text: ' + e.message);
+                }
+            };
+            input.click();
+        };
+    }, 100);
+})();
 /* Local bitmap contour tracing. No uploads or external services. */
 (function () {
     function tdFitTraceRing(points, tolerance = 0.85, smooth = 0.75) {
         const dist = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
-        function simplify(p) { const keep = new Uint8Array(p.length); keep[0] = keep[p.length - 1] = 1; const stack = [[0, p.length - 1]]; while (stack.length) {
-            const [a, b] = stack.pop();
-            let max = tolerance, idx = -1;
-            for (let i = a + 1; i < b; i++) {
-                const v = dist(p[i], p[a], p[b]);
-                if (v > max) {
-                    max = v;
-                    idx = i;
+        function simplify(p) {
+            const keep = new Uint8Array(p.length);
+            keep[0] = keep[p.length - 1] = 1;
+            const stack = [[0, p.length - 1]];
+            while (stack.length) {
+                const [a, b] = stack.pop();
+                let max = tolerance, idx = -1;
+                for (let i = a + 1; i < b; i++) {
+                    const v = dist(p[i], p[a], p[b]);
+                    if (v > max) {
+                        max = v;
+                        idx = i;
+                    }
+                }
+                if (idx >= 0) {
+                    keep[idx] = 1;
+                    stack.push([a, idx], [idx, b]);
                 }
             }
-            if (idx >= 0) {
-                keep[idx] = 1;
-                stack.push([a, idx], [idx, b]);
-            }
-        } return p.filter((_, i) => keep[i]); }
+            return p.filter((_, i) => keep[i]);
+        }
         let far = 1;
         for (let i = 2; i < points.length; i++)
             if (Math.hypot(points[i][0] - points[0][0], points[i][1] - points[0][1]) > Math.hypot(points[far][0] - points[0][0], points[far][1] - points[0][1]))
@@ -10632,18 +11758,26 @@ catch (e) {
             samples.set(k, (samples.get(k) || 0) + 1);
         }
         let boxes = [Array.from(samples, ([k, n]) => ({ v: [k >> 16, (k >> 8) & 255, k & 255], n }))].filter(b => b.length);
-        const range = b => [0, 1, 2].map(c => { let lo = 255, hi = 0; for (const p of b) {
-            lo = Math.min(lo, p.v[c]);
-            hi = Math.max(hi, p.v[c]);
-        } return hi - lo; });
+        const range = b => [0, 1, 2].map(c => {
+            let lo = 255, hi = 0;
+            for (const p of b) {
+                lo = Math.min(lo, p.v[c]);
+                hi = Math.max(hi, p.v[c]);
+            }
+            return hi - lo;
+        });
         while (colors > 1 && boxes.length < colors) {
             let idx = -1, score = -1, channel = 0;
-            boxes.forEach((b, i) => { if (b.length < 2)
-                return; let r = range(b), m = Math.max(...r); if (m > score) {
-                score = m;
-                idx = i;
-                channel = r.indexOf(m);
-            } });
+            boxes.forEach((b, i) => {
+                if (b.length < 2)
+                    return;
+                let r = range(b), m = Math.max(...r);
+                if (m > score) {
+                    score = m;
+                    idx = i;
+                    channel = r.indexOf(m);
+                }
+            });
             if (idx < 0)
                 break;
             let b = boxes[idx].sort((a, b) => a.v[channel] - b.v[channel]), half = b.reduce((n, p) => n + p.n, 0) / 2, sum = 0, j = 0;
@@ -10684,8 +11818,11 @@ catch (e) {
                 palette.set(k, new Map());
         }
         const stride = w + 1;
-        function edge(m, a, b) { if (!m.has(a))
-            m.set(a, []); m.get(a).push(b); }
+        function edge(m, a, b) {
+            if (!m.has(a))
+                m.set(a, []);
+            m.get(a).push(b);
+        }
         for (let y = 0; y < h; y++)
             for (let x = 0; x < w; x++) {
                 let i = y * w + x, k = labels[i];
@@ -10733,234 +11870,904 @@ catch (e) {
         if (!a)
             return;
         clearInterval(timer);
-        a.traceImageLocal = async function () { const o = this.current(); if (!o || o.type !== 'image' || this.isLocked(o))
-            return; const app = this; try {
-            const im = new Image();
-            im.crossOrigin = 'anonymous';
-            im.src = o.attrs.href;
-            await im.decode();
-            const dlg = document.createElement('dialog');
-            dlg.className = 'td-trace-dialog';
-            dlg.innerHTML = `<form method="dialog"><header><strong>Trace image</strong><button value="cancel" aria-label="Close">×</button></header><label>Preset <select name="preset"><option>Original colors</option><option>Cyberpunk</option><option>Pop art</option><option>Vintage</option><option>Noir</option><option>Blueprint</option><option>Pastel</option><option>Neon</option><option>Earth tones</option><option>Comic book</option><option>Duotone</option><option>Stencil</option></select></label><label>Mode <select name="colors"><option value="1">Black and white</option><option value="-1">Grayscale</option><option value="2" selected>Color</option></select></label><label>Scans <span class="td-trace-range"><input name="scanSlider" aria-label="Color scans" type="range" min="2" max="32" value="8" step="1"><input name="scans" aria-label="Scan count" type="number" min="2" max="32" value="8" step="1"></span></label><label><span data-threshold-label>Threshold</span> <input name="threshold" type="range" min="0" max="255" value="128"></label><label>Smoothing <select name="smooth"><option value="0">Sharp</option><option value="0.75" selected>Smooth</option><option value="1">Extra smooth</option></select></label><label>Detail <select name="detail"><option>128</option><option selected>256</option><option>512</option></select></label><svg role="img" aria-label="Vector preview" xmlns="http://www.w3.org/2000/svg"></svg><small role="status"></small><footer><button value="cancel">Cancel</button><button type="button" data-apply>Trace</button></footer></form>`;
-            document.body.append(dlg);
-            const form = dlg.querySelector('form'), svg = dlg.querySelector('svg'), status = dlg.querySelector('small'), apply = dlg.querySelector('[data-apply]');
-            let paths = [], w = 0, h = 0, timer;
-            function update() { try {
-                const colors = +form.elements.colors.value, limit = +form.elements.detail.value;
-                form.querySelector('[data-threshold-label]').textContent = colors === 1 ? 'Threshold' : 'Brightness';
-                form.elements.scans.disabled = form.elements.scanSlider.disabled = colors === 1;
-                const s = Math.min(1, limit / Math.max(im.naturalWidth, im.naturalHeight));
-                w = Math.max(1, Math.round(im.naturalWidth * s));
-                h = Math.max(1, Math.round(im.naturalHeight * s));
-                const c = document.createElement('canvas');
-                c.width = w;
-                c.height = h;
-                const ctx = c.getContext('2d');
-                ctx.drawImage(im, 0, 0, w, h);
-                const pixels = ctx.getImageData(0, 0, w, h).data;
-                if (colors !== 1) {
-                    const shift = +form.elements.threshold.value - 128;
-                    for (let i = 0; i < pixels.length; i += 4)
-                        for (let j = 0; j < 3; j++)
-                            pixels[i + j] += shift;
-                }
-                if (colors < 0) {
-                    for (let i = 0; i < pixels.length; i += 4) {
-                        const v = Math.round(.2126 * pixels[i] + .7152 * pixels[i + 1] + .0722 * pixels[i + 2]);
-                        pixels[i] = pixels[i + 1] = pixels[i + 2] = v;
+        a.traceImageLocal = async function () {
+            const o = this.current();
+            if (!o || o.type !== 'image' || this.isLocked(o))
+                return;
+            const app = this;
+            try {
+                const im = new Image();
+                im.crossOrigin = 'anonymous';
+                im.src = o.attrs.href;
+                await im.decode();
+                const dlg = document.createElement('dialog');
+                dlg.className = 'td-trace-dialog';
+                dlg.innerHTML = `<form method="dialog"><header><strong>Trace image</strong><button value="cancel" aria-label="Close">×</button></header><label>Preset <select name="preset"><option>Original colors</option><option>Cyberpunk</option><option>Pop art</option><option>Vintage</option><option>Noir</option><option>Blueprint</option><option>Pastel</option><option>Neon</option><option>Earth tones</option><option>Comic book</option><option>Duotone</option><option>Stencil</option></select></label><label>Mode <select name="colors"><option value="1">Black and white</option><option value="-1">Grayscale</option><option value="2" selected>Color</option></select></label><label>Scans <span class="td-trace-range"><input name="scanSlider" aria-label="Color scans" type="range" min="2" max="32" value="8" step="1"><input name="scans" aria-label="Scan count" type="number" min="2" max="32" value="8" step="1"></span></label><label><span data-threshold-label>Threshold</span> <input name="threshold" type="range" min="0" max="255" value="128"></label><label>Smoothing <select name="smooth"><option value="0">Sharp</option><option value="0.75" selected>Smooth</option><option value="1">Extra smooth</option></select></label><label>Detail <select name="detail"><option>128</option><option selected>256</option><option>512</option></select></label><svg role="img" aria-label="Vector preview" xmlns="http://www.w3.org/2000/svg"></svg><small role="status"></small><footer><button value="cancel">Cancel</button><button type="button" data-apply>Trace</button></footer></form>`;
+                document.body.append(dlg);
+                const form = dlg.querySelector('form'), svg = dlg.querySelector('svg'), status = dlg.querySelector('small'), apply = dlg.querySelector('[data-apply]');
+                let paths = [], w = 0, h = 0, timer;
+                function update() {
+                    try {
+                        const colors = +form.elements.colors.value, limit = +form.elements.detail.value;
+                        form.querySelector('[data-threshold-label]').textContent = colors === 1 ? 'Threshold' : 'Brightness';
+                        form.elements.scans.disabled = form.elements.scanSlider.disabled = colors === 1;
+                        const s = Math.min(1, limit / Math.max(im.naturalWidth, im.naturalHeight));
+                        w = Math.max(1, Math.round(im.naturalWidth * s));
+                        h = Math.max(1, Math.round(im.naturalHeight * s));
+                        const c = document.createElement('canvas');
+                        c.width = w;
+                        c.height = h;
+                        const ctx = c.getContext('2d');
+                        ctx.drawImage(im, 0, 0, w, h);
+                        const pixels = ctx.getImageData(0, 0, w, h).data;
+                        if (colors !== 1) {
+                            const shift = +form.elements.threshold.value - 128;
+                            for (let i = 0; i < pixels.length; i += 4)
+                                for (let j = 0; j < 3; j++)
+                                    pixels[i + j] += shift;
+                        }
+                        if (colors < 0) {
+                            for (let i = 0; i < pixels.length; i += 4) {
+                                const v = Math.round(.2126 * pixels[i] + .7152 * pixels[i + 1] + .0722 * pixels[i + 2]);
+                                pixels[i] = pixels[i + 1] = pixels[i + 2] = v;
+                            }
+                        }
+                        paths = contours(pixels, w, h, colors === 1 ? 1 : Math.max(2, Math.min(32, Math.round(+form.elements.scans.value || 8))), +form.elements.threshold.value, { tolerance: +form.elements.smooth.value === 0 ? 0.35 : 1.1 + 1.4 * (+form.elements.smooth.value), smooth: +form.elements.smooth.value });
+                        const palettes = { "Cyberpunk": ["#170b35", "#6530a8", "#ff0099", "#00eaff", "#f9ef36"], "Pop art": ["#183bce", "#ff4242", "#ffdf00", "#fff5e1"], "Vintage": ["#594536", "#ad805b", "#d8bd91", "#f4e6cd"], "Noir": ["#111111", "#444444", "#aaaaaa", "#ffffff"], "Blueprint": ["#092858", "#174e92", "#69b7ec", "#d9f6ff"], "Pastel": ["#b9a5e8", "#f4b8c8", "#a9ded4", "#fff0cf"], "Neon": ["#101020", "#aaff00", "#ff42ef", "#00ffff"], "Earth tones": ["#48382b", "#9a6748", "#87916b", "#e5cfaa"], "Comic book": ["#171717", "#e93346", "#f5cc39", "#448cd8"], "Duotone": ["#24134d", "#dc77ed"], "Stencil": ["#111111", "#ffffff"] };
+                        const preset = palettes[form.elements.preset.value];
+                        if (preset) {
+                            const lum = h => { const n = parseInt(h.slice(1), 16); return .2126 * (n >> 16) + .7152 * ((n >> 8) & 255) + .0722 * (n & 255); };
+                            const sorted = [...paths].sort((a, b) => lum(a.fill) - lum(b.fill));
+                            sorted.forEach((p, i) => p.fill = preset[Math.round(i * (preset.length - 1) / Math.max(1, sorted.length - 1))]);
+                        }
+                        svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+                        svg.replaceChildren(...paths.map(p => { const el = document.createElementNS('http://www.w3.org/2000/svg', 'path'); el.setAttribute('d', p.d); el.setAttribute('fill', p.fill); el.setAttribute('fill-rule', 'evenodd'); return el; }));
+                        status.textContent = paths.length + ' palette colors';
+                        apply.disabled = !paths.length;
+                    }
+                    catch (e) {
+                        paths = [];
+                        apply.disabled = true;
+                        status.textContent = e.message;
                     }
                 }
-                paths = contours(pixels, w, h, colors === 1 ? 1 : Math.max(2, Math.min(32, Math.round(+form.elements.scans.value || 8))), +form.elements.threshold.value, { tolerance: +form.elements.smooth.value === 0 ? 0.35 : 1.1 + 1.4 * (+form.elements.smooth.value), smooth: +form.elements.smooth.value });
-                const palettes = { "Cyberpunk": ["#170b35", "#6530a8", "#ff0099", "#00eaff", "#f9ef36"], "Pop art": ["#183bce", "#ff4242", "#ffdf00", "#fff5e1"], "Vintage": ["#594536", "#ad805b", "#d8bd91", "#f4e6cd"], "Noir": ["#111111", "#444444", "#aaaaaa", "#ffffff"], "Blueprint": ["#092858", "#174e92", "#69b7ec", "#d9f6ff"], "Pastel": ["#b9a5e8", "#f4b8c8", "#a9ded4", "#fff0cf"], "Neon": ["#101020", "#aaff00", "#ff42ef", "#00ffff"], "Earth tones": ["#48382b", "#9a6748", "#87916b", "#e5cfaa"], "Comic book": ["#171717", "#e93346", "#f5cc39", "#448cd8"], "Duotone": ["#24134d", "#dc77ed"], "Stencil": ["#111111", "#ffffff"] };
-                const preset = palettes[form.elements.preset.value];
-                if (preset) {
-                    const lum = h => { const n = parseInt(h.slice(1), 16); return .2126 * (n >> 16) + .7152 * ((n >> 8) & 255) + .0722 * (n & 255); };
-                    const sorted = [...paths].sort((a, b) => lum(a.fill) - lum(b.fill));
-                    sorted.forEach((p, i) => p.fill = preset[Math.round(i * (preset.length - 1) / Math.max(1, sorted.length - 1))]);
-                }
-                svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
-                svg.replaceChildren(...paths.map(p => { const el = document.createElementNS('http://www.w3.org/2000/svg', 'path'); el.setAttribute('d', p.d); el.setAttribute('fill', p.fill); el.setAttribute('fill-rule', 'evenodd'); return el; }));
-                status.textContent = paths.length + ' palette colors';
-                apply.disabled = !paths.length;
+                form.addEventListener('input', e => {
+                    if (e.target === form.elements.preset) {
+                        const name = e.target.value;
+                        form.elements.colors.value = name === 'Stencil' ? '1' : name === 'Noir' ? '-1' : '2';
+                        const n = ({ Cyberpunk: 5, Duotone: 2, Stencil: 2 })[name] || 4;
+                        form.elements.scans.value = form.elements.scanSlider.value = n;
+                    }
+                    if (e.target === form.elements.scanSlider)
+                        form.elements.scans.value = e.target.value;
+                    if (e.target === form.elements.scans)
+                        form.elements.scanSlider.value = e.target.value;
+                    apply.disabled = true;
+                    clearTimeout(timer);
+                    timer = setTimeout(update, 100);
+                });
+                dlg.addEventListener('close', () => { clearTimeout(timer); dlg.remove(); }, { once: true });
+                apply.onclick = () => {
+                    if (app.current() !== o || app.isLocked(o) || !paths.length)
+                        return;
+                    const f = app.locate(o.id);
+                    if (!f)
+                        return;
+                    const at = o.attrs, sx = +at.width / w, sy = +at.height / h;
+                    const children = paths.map(p => app.make('path', { ...p, 'fill-rule': 'evenodd', stroke: 'none', transform: `translate(${+at.x || 0} ${+at.y || 0}) scale(${sx} ${sy})` }));
+                    const g = app.make('g', at.transform ? { transform: at.transform } : {}, children);
+                    g.name = o.name + ' — traced';
+                    app.commit();
+                    o.hidden = true;
+                    for (const k of ['x', 'y', 'rotation', 'scale', 'stretchX', 'stretchY', 'opacity', 'pivotX', 'pivotY'])
+                        if (o[k] !== undefined)
+                            g[k] = o[k];
+                    f.arr.splice(f.arr.indexOf(o) + 1, 0, g);
+                    app.selected = [g.id];
+                    app.render();
+                    dlg.close();
+                };
+                dlg.showModal();
+                update();
             }
             catch (e) {
-                paths = [];
-                apply.disabled = true;
-                status.textContent = e.message;
-            } }
-            form.addEventListener('input', e => { if (e.target === form.elements.preset) {
-                const name = e.target.value;
-                form.elements.colors.value = name === 'Stencil' ? '1' : name === 'Noir' ? '-1' : '2';
-                const n = ({ Cyberpunk: 5, Duotone: 2, Stencil: 2 })[name] || 4;
-                form.elements.scans.value = form.elements.scanSlider.value = n;
-            } if (e.target === form.elements.scanSlider)
-                form.elements.scans.value = e.target.value; if (e.target === form.elements.scans)
-                form.elements.scanSlider.value = e.target.value; apply.disabled = true; clearTimeout(timer); timer = setTimeout(update, 100); });
-            dlg.addEventListener('close', () => { clearTimeout(timer); dlg.remove(); }, { once: true });
-            apply.onclick = () => { if (app.current() !== o || app.isLocked(o) || !paths.length)
-                return; const f = app.locate(o.id); if (!f)
-                return; const at = o.attrs, sx = +at.width / w, sy = +at.height / h; const children = paths.map(p => app.make('path', { ...p, 'fill-rule': 'evenodd', stroke: 'none', transform: `translate(${+at.x || 0} ${+at.y || 0}) scale(${sx} ${sy})` })); const g = app.make('g', at.transform ? { transform: at.transform } : {}, children); g.name = o.name + ' — traced'; app.commit(); o.hidden = true; for (const k of ['x', 'y', 'rotation', 'scale', 'stretchX', 'stretchY', 'opacity', 'pivotX', 'pivotY'])
-                if (o[k] !== undefined)
-                    g[k] = o[k]; f.arr.splice(f.arr.indexOf(o) + 1, 0, g); app.selected = [g.id]; app.render(); dlg.close(); };
-            dlg.showModal();
-            update();
-        }
-        catch (e) {
-            alert('Image trace failed: ' + e.message);
-        } };
+                alert('Image trace failed: ' + e.message);
+            }
+        };
     }, 150);
 })();
-function tdTextContourPath(n) { const text = n.textContent || ''; if (!text.trim())
-    return null; const at = k => n.getAttribute(k), size = parseFloat(at('font-size')) || 32; const c = document.createElement('canvas'), ctx = c.getContext('2d'); const font = `${at('font-style') || 'normal'} ${at('font-weight') || 'normal'} ${size}px ${at('font-family') || 'Arial'}`; ctx.font = font; const m = ctx.measureText(text), left = m.actualBoundingBoxLeft || 0, right = m.actualBoundingBoxRight || m.width, up = m.actualBoundingBoxAscent || size, down = m.actualBoundingBoxDescent || 0; const scale = Math.min(4, 1800 / Math.max(1, left + right, up + down)); c.width = Math.ceil((left + right + 4) * scale); c.height = Math.ceil((up + down + 4) * scale); if (!c.width || !c.height)
-    return null; ctx.scale(scale, scale); ctx.font = font; ctx.fillStyle = 'black'; ctx.fillText(text, left + 2, up + 2); const paths = window.TDTraceContours(ctx.getImageData(0, 0, c.width, c.height).data, c.width, c.height, 1, 128); if (!paths.length)
-    return null; const x = (parseFloat(at('x')) || 0) - (at('text-anchor') === 'middle' ? m.width / 2 : at('text-anchor') === 'end' ? m.width : 0) - left - 2, y = (parseFloat(at('y')) || 0) - up - 2; const d = paths[0].d.replace(/([ML])([\d.]+) ([\d.]+)/g, (_, cmd, u, v) => cmd + (x + Number(u) / scale).toFixed(3) + ' ' + (y + Number(v) / scale).toFixed(3)); const q = document.createElementNS('http://www.w3.org/2000/svg', 'path'); for (const a of n.attributes)
-    if (!['x', 'y', 'font-size', 'font-family', 'font-style', 'font-weight', 'text-anchor', 'dominant-baseline', 'letter-spacing'].includes(a.name))
-        q.setAttribute(a.name, a.value); q.setAttribute('d', d); q.setAttribute('fill-rule', 'evenodd'); return q; }
-// Explicit conversion uses real font outlines; temporary modifier contours remain unchanged.
-function tdGlyphPath(commands) { let x = 0, y = 0, mx = 0, my = 0; const f = n => { if (!Number.isFinite(n))
-    throw Error('Invalid glyph coordinate'); return +n.toFixed(5); }; return commands.map(c => { let v; switch (c.type) {
-    case 'M':
-        x = mx = c.x;
-        y = my = c.y;
-        return 'M ' + [x, y].map(f).join(' ');
-    case 'L':
-        x = c.x;
-        y = c.y;
-        return 'L ' + [x, y].map(f).join(' ');
-    case 'Q':
-        v = [x + 2 * (c.x1 - x) / 3, y + 2 * (c.y1 - y) / 3, c.x + 2 * (c.x1 - c.x) / 3, c.y + 2 * (c.y1 - c.y) / 3, c.x, c.y];
-        x = c.x;
-        y = c.y;
-        return 'C ' + v.map(f).join(' ');
-    case 'C':
-        x = c.x;
-        y = c.y;
-        return 'C ' + [c.x1, c.y1, c.x2, c.y2, x, y].map(f).join(' ');
-    case 'Z':
-        x = mx;
-        y = my;
-        return 'Z';
-    default: throw Error('Unsupported glyph command');
-} }).join(' '); }
-async function tdLoadOutlineFont(at) { if (!window.opentype)
-    await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = 'https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.min.js'; script.onload = resolve; script.onerror = () => reject(Error('Font parser unavailable')); document.head.append(script); }); const family = (at['font-family'] || 'Arial').split(',')[0].trim().replace(/^['"]|['"]$/g, ''), weight = at['font-weight'] === 'bold' ? 700 : Number(at['font-weight']) || 400, italic = /italic|oblique/.test(at['font-style'] || ''); const alternatives = { 'Arial': 'Arimo', 'sans-serif': 'Arimo', 'Georgia': 'Tinos', 'serif': 'Tinos', 'Courier New': 'Cousine', 'monospace': 'Cousine', 'Verdana': 'Open Sans' }; let chosen = family; if (alternatives[family]) {
-    chosen = alternatives[family];
-    if (!confirm('The browser does not expose ' + family + ' outlines. Use ' + chosen + ' vector outlines instead?'))
+function tdTextContourPath(n) {
+    const text = n.textContent || '';
+    if (!text.trim())
         return null;
-} const slug = chosen.toLowerCase().replace(/ /g, '-'); const supported = ['arimo', 'tinos', 'cousine', 'open-sans', 'roboto', 'inter', 'montserrat', 'lato', 'poppins', 'oswald', 'nunito', 'raleway']; if (supported.includes(slug)) {
-    const style = italic ? 'italic' : 'normal', w = Math.max(100, Math.min(900, Math.round(weight / 100) * 100));
-    const base = 'https://cdn.jsdelivr.net/npm/@fontsource/' + slug + '/files/' + slug + '-';
-    const results = await Promise.allSettled(['latin', 'latin-ext', 'cyrillic', 'greek', 'vietnamese'].map(async (subset) => { const r = await fetch(base + subset + '-' + w + '-' + style + '.woff'); if (!r.ok)
-        throw Error('Font subset unavailable'); return window.opentype.parse(await r.arrayBuffer()); }));
-    const available = results.filter(r => r.status === 'fulfilled').map(r => r.value);
-    if (available.length)
-        return available;
-} const q = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(chosen).replace(/%20/g, '+') + ':' + (italic ? 'ital,wght@1,' : 'wght@') + weight + '&display=swap'; const r = await fetch(q); if (!r.ok)
-    throw Error('Font not available: ' + chosen); const css = await r.text(); const urls = [...css.matchAll(/url\(([^)]+)\)\s*format\(['"]?(truetype|opentype|woff)['"]?\)/gi)]; if (!urls.length)
-    throw Error('No compatible font outline file available for ' + chosen); const fonts = await Promise.all(urls.map(async (m) => { const r = await fetch(m[1].replace(/['"]/g, '')); if (!r.ok)
-    throw Error('Font download failed'); return window.opentype.parse(await r.arrayBuffer()); })); return fonts; }
-(function () { const timer = setInterval(() => { const a = window.touchDrawer; if (!a)
-    return; clearInterval(timer); a.outlineTextFromDock = async function () { const o = this.current(); if (!o || o.type !== 'text' || this.isLocked(o))
-    return; if (o.keys?.length) {
-    alert('Outline text before adding animation keyframes');
-    return;
-} try {
-    const at = o.attrs, text = o.text || '', fonts = await tdLoadOutlineFont(at);
-    if (!fonts)
-        return;
-    if (this.current() !== o || this.isLocked(o) || o.type !== 'text')
-        return;
-    const font = fonts.find(f => Array.from(text).every(c => /\s/.test(c) || f.charToGlyphIndex(c) !== 0));
-    if (!font)
-        throw Error('Font does not contain every character');
-    const size = Number(at['font-size']) || 32, spacing = parseFloat(at['letter-spacing']) || 0, opts = { letterSpacing: spacing / size, kerning: true }, width = font.getAdvanceWidth(text, size, opts), x = (parseFloat(at.x) || 0) - (at['text-anchor'] === 'middle' ? width / 2 : at['text-anchor'] === 'end' ? width : 0), y = parseFloat(at.y) || 0;
-    const path = tdGlyphPath(font.getPath(text, x, y, size, opts).commands);
-    if (!path)
-        throw Error('No glyph outlines');
-    this.commit();
-    o.type = 'path';
-    o.attrs = { ...at, d: path, 'fill-rule': 'nonzero' };
-    for (const k of ['x', 'y', 'font-family', 'font-size', 'font-weight', 'font-style', 'text-anchor', 'dominant-baseline', 'letter-spacing'])
-        delete o.attrs[k];
-    delete o.text;
-    this.render();
+    const at = k => n.getAttribute(k), size = parseFloat(at('font-size')) || 32;
+    const c = document.createElement('canvas'), ctx = c.getContext('2d');
+    const font = `${at('font-style') || 'normal'} ${at('font-weight') || 'normal'} ${size}px ${at('font-family') || 'Arial'}`;
+    ctx.font = font;
+    const m = ctx.measureText(text), left = m.actualBoundingBoxLeft || 0, right = m.actualBoundingBoxRight || m.width, up = m.actualBoundingBoxAscent || size, down = m.actualBoundingBoxDescent || 0;
+    const scale = Math.min(4, 1800 / Math.max(1, left + right, up + down));
+    c.width = Math.ceil((left + right + 4) * scale);
+    c.height = Math.ceil((up + down + 4) * scale);
+    if (!c.width || !c.height)
+        return null;
+    ctx.scale(scale, scale);
+    ctx.font = font;
+    ctx.fillStyle = 'black';
+    ctx.fillText(text, left + 2, up + 2);
+    const paths = window.TDTraceContours(ctx.getImageData(0, 0, c.width, c.height).data, c.width, c.height, 1, 128);
+    if (!paths.length)
+        return null;
+    const x = (parseFloat(at('x')) || 0) - (at('text-anchor') === 'middle' ? m.width / 2 : at('text-anchor') === 'end' ? m.width : 0) - left - 2, y = (parseFloat(at('y')) || 0) - up - 2;
+    const d = paths[0].d.replace(/([ML])([\d.]+) ([\d.]+)/g, (_, cmd, u, v) => cmd + (x + Number(u) / scale).toFixed(3) + ' ' + (y + Number(v) / scale).toFixed(3));
+    const q = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    for (const a of n.attributes)
+        if (!['x', 'y', 'font-size', 'font-family', 'font-style', 'font-weight', 'text-anchor', 'dominant-baseline', 'letter-spacing'].includes(a.name))
+            q.setAttribute(a.name, a.value);
+    q.setAttribute('d', d);
+    q.setAttribute('fill-rule', 'evenodd');
+    return q;
 }
-catch (e) {
-    alert('Text conversion failed: ' + e.message + ' (original text preserved)');
-} }; }, 200); })();
+// Explicit conversion uses real font outlines; temporary modifier contours remain unchanged.
+function tdGlyphPath(commands) {
+    let x = 0, y = 0, mx = 0, my = 0;
+    const f = n => {
+        if (!Number.isFinite(n))
+            throw Error('Invalid glyph coordinate');
+        return +n.toFixed(5);
+    };
+    return commands.map(c => {
+        let v;
+        switch (c.type) {
+            case 'M':
+                x = mx = c.x;
+                y = my = c.y;
+                return 'M ' + [x, y].map(f).join(' ');
+            case 'L':
+                x = c.x;
+                y = c.y;
+                return 'L ' + [x, y].map(f).join(' ');
+            case 'Q':
+                v = [x + 2 * (c.x1 - x) / 3, y + 2 * (c.y1 - y) / 3, c.x + 2 * (c.x1 - c.x) / 3, c.y + 2 * (c.y1 - c.y) / 3, c.x, c.y];
+                x = c.x;
+                y = c.y;
+                return 'C ' + v.map(f).join(' ');
+            case 'C':
+                x = c.x;
+                y = c.y;
+                return 'C ' + [c.x1, c.y1, c.x2, c.y2, x, y].map(f).join(' ');
+            case 'Z':
+                x = mx;
+                y = my;
+                return 'Z';
+            default: throw Error('Unsupported glyph command');
+        }
+    }).join(' ');
+}
+async function tdLoadOutlineFont(at) {
+    if (!window.opentype)
+        await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = 'https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.min.js'; script.onload = resolve; script.onerror = () => reject(Error('Font parser unavailable')); document.head.append(script); });
+    const family = (at['font-family'] || 'Arial').split(',')[0].trim().replace(/^['"]|['"]$/g, ''), weight = at['font-weight'] === 'bold' ? 700 : Number(at['font-weight']) || 400, italic = /italic|oblique/.test(at['font-style'] || '');
+    const alternatives = { 'Arial': 'Arimo', 'sans-serif': 'Arimo', 'Georgia': 'Tinos', 'serif': 'Tinos', 'Courier New': 'Cousine', 'monospace': 'Cousine', 'Verdana': 'Open Sans' };
+    let chosen = family;
+    if (alternatives[family]) {
+        chosen = alternatives[family];
+        if (!confirm('The browser does not expose ' + family + ' outlines. Use ' + chosen + ' vector outlines instead?'))
+            return null;
+    }
+    const slug = chosen.toLowerCase().replace(/ /g, '-');
+    const supported = ['arimo', 'tinos', 'cousine', 'open-sans', 'roboto', 'inter', 'montserrat', 'lato', 'poppins', 'oswald', 'nunito', 'raleway'];
+    if (supported.includes(slug)) {
+        const style = italic ? 'italic' : 'normal', w = Math.max(100, Math.min(900, Math.round(weight / 100) * 100));
+        const base = 'https://cdn.jsdelivr.net/npm/@fontsource/' + slug + '/files/' + slug + '-';
+        const results = await Promise.allSettled(['latin', 'latin-ext', 'cyrillic', 'greek', 'vietnamese'].map(async (subset) => {
+            const r = await fetch(base + subset + '-' + w + '-' + style + '.woff');
+            if (!r.ok)
+                throw Error('Font subset unavailable');
+            return window.opentype.parse(await r.arrayBuffer());
+        }));
+        const available = results.filter(r => r.status === 'fulfilled').map(r => r.value);
+        if (available.length)
+            return available;
+    }
+    const q = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(chosen).replace(/%20/g, '+') + ':' + (italic ? 'ital,wght@1,' : 'wght@') + weight + '&display=swap';
+    const r = await fetch(q);
+    if (!r.ok)
+        throw Error('Font not available: ' + chosen);
+    const css = await r.text();
+    const urls = [...css.matchAll(/url\(([^)]+)\)\s*format\(['"]?(truetype|opentype|woff)['"]?\)/gi)];
+    if (!urls.length)
+        throw Error('No compatible font outline file available for ' + chosen);
+    const fonts = await Promise.all(urls.map(async (m) => {
+        const r = await fetch(m[1].replace(/['"]/g, ''));
+        if (!r.ok)
+            throw Error('Font download failed');
+        return window.opentype.parse(await r.arrayBuffer());
+    }));
+    return fonts;
+}
+(function () {
+    const timer = setInterval(() => {
+        const a = window.touchDrawer;
+        if (!a)
+            return;
+        clearInterval(timer);
+        a.outlineTextFromDock = async function () {
+            const o = this.current();
+            if (!o || o.type !== 'text' || this.isLocked(o))
+                return;
+            if (o.keys?.length) {
+                alert('Outline text before adding animation keyframes');
+                return;
+            }
+            try {
+                const at = o.attrs, text = o.text || '', fonts = await tdLoadOutlineFont(at);
+                if (!fonts)
+                    return;
+                if (this.current() !== o || this.isLocked(o) || o.type !== 'text')
+                    return;
+                const font = fonts.find(f => Array.from(text).every(c => /\s/.test(c) || f.charToGlyphIndex(c) !== 0));
+                if (!font)
+                    throw Error('Font does not contain every character');
+                const size = Number(at['font-size']) || 32, spacing = parseFloat(at['letter-spacing']) || 0, opts = { letterSpacing: spacing / size, kerning: true }, width = font.getAdvanceWidth(text, size, opts), x = (parseFloat(at.x) || 0) - (at['text-anchor'] === 'middle' ? width / 2 : at['text-anchor'] === 'end' ? width : 0), y = parseFloat(at.y) || 0;
+                const path = tdGlyphPath(font.getPath(text, x, y, size, opts).commands);
+                if (!path)
+                    throw Error('No glyph outlines');
+                this.commit();
+                o.type = 'path';
+                o.attrs = { ...at, d: path, 'fill-rule': 'nonzero' };
+                for (const k of ['x', 'y', 'font-family', 'font-size', 'font-weight', 'font-style', 'text-anchor', 'dominant-baseline', 'letter-spacing'])
+                    delete o.attrs[k];
+                delete o.text;
+                this.render();
+            }
+            catch (e) {
+                alert('Text conversion failed: ' + e.message + ' (original text preserved)');
+            }
+        };
+    }, 200);
+})();
 // Flatten live Boolean groups into editable vector geometry using Paper.js curve operations.
 (function () {
     let loading;
-    function load() { if (window.paper?.PaperScope)
-        return Promise.resolve(window.paper); return loading || (loading = new Promise((resolve, reject) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/paper@0.12.18/dist/paper-full.min.js'; s.onload = () => window.paper?.PaperScope ? resolve(window.paper) : reject(Error('Vector Boolean engine unavailable')); s.onerror = () => reject(Error('Could not load vector Boolean engine')); document.head.append(s); }).catch(e => { loading = null; throw e; })); }
-    function shapeData(n) { const a = k => Number(n.getAttribute(k) || 0), x = a('x'), y = a('y'), w = a('width'), h = a('height'); switch (n.localName) {
-        case 'path': return n.getAttribute('d');
-        case 'polygon': return 'M ' + n.getAttribute('points') + ' Z';
-        case 'circle':
-        case 'ellipse': {
-            const x = a('cx'), y = a('cy'), r = n.localName === 'circle' ? a('r') : a('rx'), s = n.localName === 'circle' ? r : a('ry'), k = .5522847498307936;
-            return `M ${x + r} ${y} C ${x + r} ${y + k * s} ${x + k * r} ${y + s} ${x} ${y + s} C ${x - k * r} ${y + s} ${x - r} ${y + k * s} ${x - r} ${y} C ${x - r} ${y - k * s} ${x - k * r} ${y - s} ${x} ${y - s} C ${x + k * r} ${y - s} ${x + r} ${y - k * s} ${x + r} ${y} Z`;
-        }
-        case 'rect': {
-            let r = Math.min(w / 2, a('rx') || a('ry')), s = Math.min(h / 2, a('ry') || a('rx'));
-            return r && s ? `M ${x + r} ${y} H ${x + w - r} A ${r} ${s} 0 0 1 ${x + w} ${y + s} V ${y + h - s} A ${r} ${s} 0 0 1 ${x + w - r} ${y + h} H ${x + r} A ${r} ${s} 0 0 1 ${x} ${y + h - s} V ${y + s} A ${r} ${s} 0 0 1 ${x + r} ${y} Z` : `M ${x} ${y} H ${x + w} V ${y + h} H ${x} Z`;
-        }
-        default: throw Error('Unsupported Boolean operand');
-    } }
-    const timer = setInterval(() => { const a = window.touchDrawer; if (!a)
-        return; clearInterval(timer); const old = a.convert, eligible = a.convertible; a.convertible = function () { return !!this.current()?.boolean391 || eligible.call(this); }; a.convert = async function () { const o = this.current(); if (!o?.boolean391)
-        return old.call(this); if (this.isLocked(o))
-        return; const app = this; try {
-        const animated = n => !!n.keys?.length || n.children?.some(animated);
-        if (animated(o))
-            throw Error('Flatten Boolean groups before animating their geometry');
-        const lib = await load();
-        if (app.current() !== o || app.isLocked(o))
-            return;
-        const root = app.$refs.art.querySelector(`[data-id="${o.id}"]`);
-        if (!root)
-            throw Error('Boolean geometry not visible');
-        const inv = root.getScreenCTM().inverse(), scope = new lib.PaperScope();
-        scope.setup(new scope.Size(1, 1));
-        let result, paint;
-        try {
-            function combine(obj) {
-                const method = ({ Union: 'unite', Subtract: 'subtract', Intersect: 'intersect', Exclude: 'exclude' })[obj.boolean391];
-                if (!method || obj.children.length < 2) throw Error('Invalid Boolean operation');
-                const operands = obj.children.map(walk);
-                return operands.slice(1).reduce((l, r) => { const q = l[method](r, { insert: false }); l.remove(); r.remove(); return q; }, operands[0]);
+    function load() {
+        if (window.paper?.PaperScope)
+            return Promise.resolve(window.paper);
+        return loading || (loading = new Promise((resolve, reject) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/paper@0.12.18/dist/paper-full.min.js'; s.onload = () => window.paper?.PaperScope ? resolve(window.paper) : reject(Error('Vector Boolean engine unavailable')); s.onerror = () => reject(Error('Could not load vector Boolean engine')); document.head.append(s); }).catch(e => { loading = null; throw e; }));
+    }
+    function shapeData(n) {
+        const a = k => Number(n.getAttribute(k) || 0), x = a('x'), y = a('y'), w = a('width'), h = a('height');
+        switch (n.localName) {
+            case 'path': return n.getAttribute('d');
+            case 'polygon': return 'M ' + n.getAttribute('points') + ' Z';
+            case 'circle':
+            case 'ellipse': {
+                const x = a('cx'), y = a('cy'), r = n.localName === 'circle' ? a('r') : a('rx'), s = n.localName === 'circle' ? r : a('ry'), k = .5522847498307936;
+                return `M ${x + r} ${y} C ${x + r} ${y + k * s} ${x + k * r} ${y + s} ${x} ${y + s} C ${x - k * r} ${y + s} ${x - r} ${y + k * s} ${x - r} ${y} C ${x - r} ${y - k * s} ${x - k * r} ${y - s} ${x} ${y - s} C ${x + k * r} ${y - s} ${x + r} ${y - k * s} ${x + r} ${y} Z`;
             }
-            function walk(obj) { const g = root.querySelector(`[data-id="${obj.id}"]`); if (!g)
-                throw Error('Missing Boolean operand'); if (obj.boolean391) {
-                return combine(obj);
-            } const n = Array.from(g.children).find(n => ['path', 'rect', 'circle', 'ellipse', 'polygon'].includes(n.localName)); if (!n)
-                throw Error('Unsupported Boolean operand'); if (!paint)
-                paint = n; const d = shapeData(n); if (!d)
-                throw Error('Empty operand'); const p = new scope.CompoundPath({ pathData: d, insert: false }); p.fillRule = n.getAttribute('fill-rule') || 'nonzero'; const m = inv.multiply(n.getScreenCTM()); p.transform(new scope.Matrix(m.a, m.b, m.c, m.d, m.e, m.f)); return p; }
-            result = combine(o);
-            const d = result.pathData;
-            if (!d || !tdSegments(d))
-                throw Error('Empty or unsupported Boolean result; original preserved');
-            const attrs = { ...o.attrs, d, 'fill-rule': 'evenodd' };
-            for (const k of ['fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-linejoin', 'stroke-linecap'])
-                if (paint.hasAttribute(k))
-                    attrs[k] = paint.getAttribute(k);
-            app.commit();
-            o.type = 'path';
-            o.attrs = attrs;
-            o.children = [];
-            delete o.boolean391;
-            app.selected = [o.id];
-            app.tool = 'Nodes';
-            app.status = 'Boolean converted to path';
-            app.render();
-        }
-        finally {
-            scope.project.remove();
+            case 'rect': {
+                let r = Math.min(w / 2, a('rx') || a('ry')), s = Math.min(h / 2, a('ry') || a('rx'));
+                return r && s ? `M ${x + r} ${y} H ${x + w - r} A ${r} ${s} 0 0 1 ${x + w} ${y + s} V ${y + h - s} A ${r} ${s} 0 0 1 ${x + w - r} ${y + h} H ${x + r} A ${r} ${s} 0 0 1 ${x} ${y + h - s} V ${y + s} A ${r} ${s} 0 0 1 ${x + r} ${y} Z` : `M ${x} ${y} H ${x + w} V ${y + h} H ${x} Z`;
+            }
+            default: throw Error('Unsupported Boolean operand');
         }
     }
-    catch (e) {
-        app.status = e.message;
-        alert(e.message);
-    } }; }, 150);
+    const timer = setInterval(() => {
+        const a = window.touchDrawer;
+        if (!a)
+            return;
+        clearInterval(timer);
+        const old = a.convert, eligible = a.convertible;
+        a.convertible = function () { return !!this.current()?.boolean391 || eligible.call(this); };
+        a.convert = async function () {
+            const o = this.current();
+            if (!o?.boolean391)
+                return old.call(this);
+            if (this.isLocked(o))
+                return;
+            const app = this;
+            try {
+                const animated = n => !!n.keys?.length || n.children?.some(animated);
+                if (animated(o))
+                    throw Error('Flatten Boolean groups before animating their geometry');
+                const lib = await load();
+                if (app.current() !== o || app.isLocked(o))
+                    return;
+                const root = app.$refs.art.querySelector(`[data-id="${o.id}"]`);
+                if (!root)
+                    throw Error('Boolean geometry not visible');
+                const inv = root.getScreenCTM().inverse(), scope = new lib.PaperScope();
+                scope.setup(new scope.Size(1, 1));
+                let result, paint;
+                try {
+                    function combine(obj) {
+                        const method = ({ Union: 'unite', Subtract: 'subtract', Intersect: 'intersect', Exclude: 'exclude' })[obj.boolean391];
+                        if (!method || obj.children.length < 2)
+                            throw Error('Invalid Boolean operation');
+                        const operands = obj.children.map(walk);
+                        return operands.slice(1).reduce((l, r) => { const q = l[method](r, { insert: false }); l.remove(); r.remove(); return q; }, operands[0]);
+                    }
+                    function walk(obj) {
+                        const g = root.querySelector(`[data-id="${obj.id}"]`);
+                        if (!g)
+                            throw Error('Missing Boolean operand');
+                        if (obj.boolean391) {
+                            return combine(obj);
+                        }
+                        const n = Array.from(g.children).find(n => ['path', 'rect', 'circle', 'ellipse', 'polygon'].includes(n.localName));
+                        if (!n)
+                            throw Error('Unsupported Boolean operand');
+                        if (!paint)
+                            paint = n;
+                        const d = shapeData(n);
+                        if (!d)
+                            throw Error('Empty operand');
+                        const p = new scope.CompoundPath({ pathData: d, insert: false });
+                        p.fillRule = n.getAttribute('fill-rule') || 'nonzero';
+                        const m = inv.multiply(n.getScreenCTM());
+                        p.transform(new scope.Matrix(m.a, m.b, m.c, m.d, m.e, m.f));
+                        return p;
+                    }
+                    result = combine(o);
+                    const d = result.pathData;
+                    if (!d || !tdSegments(d))
+                        throw Error('Empty or unsupported Boolean result; original preserved');
+                    const attrs = { ...o.attrs, d, 'fill-rule': 'evenodd' };
+                    for (const k of ['fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-linejoin', 'stroke-linecap'])
+                        if (paint.hasAttribute(k))
+                            attrs[k] = paint.getAttribute(k);
+                    app.commit();
+                    o.type = 'path';
+                    o.attrs = attrs;
+                    o.children = [];
+                    delete o.boolean391;
+                    app.selected = [o.id];
+                    app.nodeOwner = null;
+                    app.nodeIndex = -1;
+                    app.nodes80 = [];
+                    app.owner80 = null;
+                    app.segment84 = null;
+                    app.handle84 = null;
+                    app.multi = false;
+                    app.tool = 'Nodes';
+                    app.status = 'Boolean converted to path';
+                    app.render();
+                }
+                finally {
+                    scope.project.remove();
+                }
+            }
+            catch (e) {
+                app.status = e.message;
+                alert(e.message);
+            }
+        };
+    }, 150);
+})();
+/* TouchDrawer 2.2 contextual modifiers */
+(function () {
+    const launched = performance.now();
+    const defaults = () => ({ kind: 'text', enabled: true, clock: 'timeline', mode: 'rate', start: 0, end: 100, rate: 1, seconds: 5, prefix: '', suffix: '', decimals: 0, group: true });
+    function label(d, t) { const v = d.mode === 'rate' ? d.start + d.rate * t : d.start + (d.end - d.start) * Math.max(0, Math.min(1, t / Math.max(.001, d.seconds))); return (d.prefix || '') + (d.decimals ? v : Math.floor(v + 1e-8)).toLocaleString('en-US', { useGrouping: !!d.group, minimumFractionDigits: d.decimals || 0, maximumFractionDigits: d.decimals || 0 }) + (d.suffix || ''); }
+    const timer = setInterval(() => {
+        const a = window.touchDrawer;
+        if (!a?.$refs?.art)
+            return;
+        clearInterval(timer);
+        a.counterToggle22 = function () { const o = this.current(); if (o?.type !== 'text' || this.isLocked(o))
+            return; this.commit(); if (o.data21)
+            delete o.data21;
+        else
+            o.data21 = defaults(); this.render(); };
+        a.counterSet22 = function (k, v) { const o = this.current(); if (!o?.data21 || this.isLocked(o))
+            return; this.commit(); o.data21 = { ...o.data21, [k]: v }; this.render(); };
+        a.animalDemo22 = function () { this.commit(); if (this.playing)
+            this.play(); this.items = []; this.selected = []; this.references = []; this.drawingMode = false; this.infinite = false; this.canvasW = 1080; this.canvasH = 1920; this.canvasX438 = 0; this.canvasY438 = 0; this.view = [0, 0, 1080, 1920]; this.duration = 15; this.time = 0; this.mode = 'design'; this.tool = 'Select'; this.panel = ''; const add = (name, type, attrs) => { const o = this.make(type, attrs); o.name = name; this.items.push(o); return o; }; const text = (name, s, y, size, fill) => { const o = add(name, 'text', { x: 540, y, fill, 'font-family': 'Arial', 'font-size': size, 'font-weight': '700', 'text-anchor': 'middle' }); o.text = s; return o; }; add('Background', 'rect', { x: 0, y: 0, width: 1080, height: 1920, fill: '#100b10' }); text('Time label', 'SINCE YOU STARTED WATCHING', 185, 38, '#cbb8c3'); const c = text('Live counter', '0', 420, 170, '#ff3475'); c.data21 = { ...defaults(), clock: 'timeline', rate: 2736, preset: 'Animal lives' }; text('Scope headline', 'LAND ANIMALS KILLED FOR FOOD', 520, 42, '#fff4e9'); const slot = add('Documentary footage — import video', 'rect', { x: 0, y: 650, width: 1080, height: 607.5, fill: '#211820' }); slot.demoSlot27 = true; text('Footage prompt', 'ADD DOCUMENTARY FOOTAGE', 970, 32, '#cbb8c3'); const m = text('Message', 'Every number', 1450, 105, '#fff4e9'); m.attrs['font-family'] = 'Georgia'; m.attrs['font-weight'] = '400'; const m2 = text('Message 2', 'was someone.', 1580, 112, '#ff3475'); m2.attrs['font-family'] = 'Georgia'; m2.attrs['font-style'] = 'italic'; m2.attrs['font-weight'] = '400'; text('Estimate note', 'Estimated · 2,736 land animals/sec', 1810, 32, '#cbb8c3'); const source = text('Estimate source', 'How it’s calculated: michaelsboost.com/govegan', 1860, 29, '#cbb8c3'); source.attrs['font-weight'] = '400'; this.fitCanvas(); this.render(); };
+        a.importVideo22 = async function (e) { const f = e.target.files?.[0]; e.target.value = ''; if (!f)
+            return; try {
+            const assetId = await td25Store(f);
+            const src = URL.createObjectURL(f);
+            td25URLs.set(assetId, src);
+            const v = document.createElement('video');
+            v.preload = 'auto';
+            v.playsInline = true;
+            await new Promise((resolve, reject) => { v.onloadeddata = resolve; v.onerror = reject; v.src = src; });
+            if (!Number.isFinite(v.duration) || !v.videoWidth)
+                throw Error('Unsupported video');
+            this.commit();
+            const w = Math.min(this.canvasW, v.videoWidth), h = w * v.videoHeight / v.videoWidth;
+            const o = this.make('rect', { x: 0, y: 0, width: w, height: h, fill: '#171717' });
+            o.name = f.name;
+            o.video22 = { src, assetId, start: 0, in: 0, out: v.duration, duration: v.duration };
+            const slot = this.items.find(x => x.demoSlot27);
+            if (slot) {
+                const scale = Math.min(1080 / v.videoWidth, 607.5 / v.videoHeight);
+                o.attrs.width = v.videoWidth * scale;
+                o.attrs.height = v.videoHeight * scale;
+                o.x = (1080 - o.attrs.width) / 2;
+                o.y = 650 + (607.5 - o.attrs.height) / 2;
+                this.items = this.items.filter(x => x.name !== 'Footage prompt');
+                this.items.splice(this.items.indexOf(slot), 1, o);
+            }
+            else
+                this.items.push(o);
+            cache.set(o.id, v);
+            this.selected = [o.id];
+            this.duration = Math.max(this.duration, v.duration);
+            this.render();
+        }
+        catch (err) {
+            alert('Video could not be imported. Try a browser-supported MP4.');
+        } };
+        a.videoSet22 = function (k, v) { const o = this.current(); if (!o?.video22 || this.isLocked(o))
+            return; this.commit(); const d = o.video22; d[k] = k === 'start' ? Math.max(0, v) : k === 'in' ? Math.max(0, Math.min(v, d.out - 1 / this.fps)) : Math.max(d.in + 1 / this.fps, Math.min(v, d.duration)); this.duration = Math.max(this.duration, d.start + (d.out - d.in) / (d.speed || 1)); this.render(); };
+        const cache = new Map(), lastFrames = new Map();
+        const old = a.element;
+        a.element = function (o, t) {
+            const time = Number.isFinite(t) ? t : (Number(this.time) || 0), g = old.call(this, o, t), d = tdEvaluate429(o, time).data21;
+            if (d && d.enabled !== false) {
+                const n = g.querySelector(o.type);
+                const ct = Math.max(0, time);
+                if (n && o.type === 'text') { /* evaluated in modifier stack */ }
+                else if (n && d.kind === 'bar') {
+                    n.setAttribute('width', +n.getAttribute('width') * Math.max(0, Math.min(1, (d.start + d.rate * ct) / d.max)));
+                }
+                else if (n && d.kind === 'ring') {
+                    n.setAttribute('pathLength', '100');
+                    n.setAttribute('stroke-dasharray', Math.max(0, Math.min(100, (d.start + d.rate * ct) / d.max * 100)) + ' 100');
+                }
+            }
+            if (o.video22) {
+                const d = o.video22, n = g.querySelector('rect');
+                if (n) {
+                    if (this.td32ExportFrames) {
+                        const frame = this.td32ExportFrames.get(o.id);
+                        if (frame)
+                            n.replaceWith(this.node('image', { x: n.getAttribute('x'), y: n.getAttribute('y'), width: n.getAttribute('width'), height: n.getAttribute('height'), preserveAspectRatio: 'none', href: frame }));
+                        else
+                            g.setAttribute('display', 'none');
+                        return g;
+                    }
+                    let v = cache.get(o.id);
+                    if (!v) {
+                        v = document.createElement('video');
+                        v.preload = 'auto';
+                        v.playsInline = true;
+                        cache.set(o.id, v);
+                    }
+                    v.onloadeddata = () => { if (!a.playing)
+                        a.render(); };
+                    v.onerror = () => { a.status = 'Video unavailable: relink the original file or check codec.'; };
+                    v.onseeked = () => { if (!a.playing)
+                        a.render(); };
+                    if (d.assetId)
+                        td25Resolve(d, v, a);
+                    else if (v.getAttribute('src') !== d.src)
+                        v.src = d.src;
+                    const pos = (time - d.start) * (d.speed || 1) + d.in;
+                    const active = pos >= d.in && pos < d.out;
+                    v.volume = Math.max(0, Math.min(1, d.volume ?? 1));
+                    v.muted = !!d.mute;
+                    v.playbackRate = d.speed || 1;
+                    if (active && v.readyState >= 1) {
+                        const target = Math.min(pos, Math.max(0, v.duration - .001));
+                        if (!v.seeking && Math.abs(v.currentTime - target) > (a.playing ? .65 : .015))
+                            v.currentTime = target;
+                        if (a.playing && v.paused && !v._tdPending) {
+                            v._tdPending = true;
+                            v.play().catch(() => { a.status = 'Video playback blocked; press Play again or check codec.'; }).finally(() => { v._tdPending = false; });
+                        }
+                        else if (!a.playing && !v.paused)
+                            v.pause();
+                    }
+                    else if (!v.paused)
+                        v.pause();
+                    const fo = this.node('foreignObject', { x: n.getAttribute('x'), y: n.getAttribute('y'), width: n.getAttribute('width'), height: n.getAttribute('height'), 'pointer-events': 'none' });
+                    const c = document.createElement('canvas');
+                    c.width = Math.min(1080, Math.max(1, Math.round(+n.getAttribute('width') || 1)));
+                    c.height = Math.max(1, Math.round(c.width * (+n.getAttribute('height') || 1) / (+n.getAttribute('width') || 1)));
+                    c.style.cssText = 'display:block;width:100%;height:100%;object-fit:fill;max-width:none;max-height:none';
+                    if (active) {
+                        let last = lastFrames.get(o.id);
+                        if (v.readyState >= 2 && !v.seeking && Math.abs(v.currentTime - pos) < (a.playing ? .7 : .08)) {
+                            if (!last) {
+                                last = document.createElement('canvas');
+                                lastFrames.set(o.id, last);
+                            }
+                            if (last.width !== v.videoWidth || last.height !== v.videoHeight) {
+                                last.width = v.videoWidth;
+                                last.height = v.videoHeight;
+                            }
+                            last.getContext('2d').drawImage(v, 0, 0, last.width, last.height);
+                        }
+                        if (last)
+                            td34Paint(c, last, d);
+                    }
+                    fo.append(c);
+                    n.replaceWith(fo);
+                    if (!active || d.hideVideo33)
+                        g.setAttribute('display', 'none');
+                }
+            }
+            return g;
+        };
+        setInterval(() => { for (const n of a.$refs.art.querySelectorAll('[data-live22]')) {
+            const o = a.allObjects().find(o => o.id === n.getAttribute('data-live22'));
+            if (o?.data21?.enabled !== false && o?.data21)
+                n.textContent = label(o.data21, o.data21.clock === 'date' ? Math.max(0, (Date.now() - (Date.parse(o.data21.date) || Date.now())) / 1000) : (performance.now() - launched) / 1000);
+        } }, 250);
+        setInterval(() => { const objects = new Map(a.allObjects().filter(o => o.video22).map(o => [o.id, o])); for (const [id, v] of cache) {
+            const o = objects.get(id);
+            if (!o) {
+                v.pause();
+                cache.delete(id);
+                lastFrames.delete(id);
+                continue;
+            }
+            const d = o.video22, p = (a.time - d.start) * (d.speed || 1) + d.in;
+            if (!a.playing || o.hidden || p < d.in || p >= d.out)
+                v.pause();
+        } }, 80);
+        const block = a.webBlockRC;
+        if (block)
+            a.webBlockRC = function (format) { if (format !== 'touchdrawer' && this.allObjects().some(o => o.video22 || o.data21))
+                return 'Dynamic modifiers and video require TouchDrawer playback; standalone export is not supported yet.'; return block.call(this, format); };
+    }, 250);
+})();
+const td25URLs = new Map(), td25Pending = new Map();
+function td25DB() { return new Promise((resolve, reject) => { const r = indexedDB.open('TouchDrawerMedia25', 1); r.onupgradeneeded = () => r.result.createObjectStore('videos'); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); }); }
+async function td25Store(blob) { const id = crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random(); const db = await td25DB(); await new Promise((resolve, reject) => { const t = db.transaction('videos', 'readwrite'); t.objectStore('videos').put(blob, id); t.oncomplete = resolve; t.onerror = () => reject(t.error); t.onabort = () => reject(t.error); }); db.close(); return id; }
+function td25Resolve(d, v, a) { const id = d.assetId; if (td25URLs.has(id)) {
+    const url = td25URLs.get(id);
+    if (v.getAttribute('src') !== url)
+        v.src = url;
+    return;
+} if (!td25Pending.has(id)) {
+    td25Pending.set(id, td25DB().then(db => new Promise((resolve, reject) => { const r = db.transaction('videos').objectStore('videos').get(id); r.onsuccess = () => { db.close(); resolve(r.result); }; r.onerror = () => { db.close(); reject(r.error); }; })).then(blob => { if (!blob)
+        throw Error('Video asset missing on this device; reimport original media'); td25URLs.set(id, URL.createObjectURL(blob)); a.render(); }).catch(e => { a.status = e.message; }));
+} }
+/* TouchDrawer 2.7 video clip editing */
+(function () {
+    const timer = setInterval(() => {
+        const a = window.touchDrawer;
+        if (!a?.clipStyle27 && !a?.$refs?.art)
+            return;
+        clearInterval(timer);
+        a.clipStyle27 = function (o) { const d = o.video22; return 'left:' + 100 * d.start / this.duration + '%;width:' + 100 * (d.out - d.in) / (d.speed || 1) / this.duration + '%'; };
+        a.clipDrag27 = function (e, o, mode) { if (this.isLocked(o) || e.button !== 0)
+            return; e.preventDefault(); if (this.playing)
+            this.play(); this.choose(o.id); const d = o.video22, original = { ...d }, width = e.currentTarget.closest('.trackline').clientWidth, span = this.duration, x = e.clientX, rate = d.speed || 1, step = 1 / this.fps; const target = e.currentTarget, clip = target.closest('.td27-clip'); target.setPointerCapture(e.pointerId); let changed = false; const move = ev => { let delta = Math.round((ev.clientX - x) / width * span / step) * step; if (!changed && Math.abs(ev.clientX - x) < 3)
+            return; if (!changed) {
+            this.commit();
+            changed = true;
+        } if (mode === 'move') {
+            let next = Math.max(0, original.start + delta);
+            const len = (original.out - original.in) / rate;
+            const points = [0, this.time, ...this.allObjects().filter(x => x !== o && x.video22).flatMap(x => [x.video22.start, x.video22.start + (x.video22.out - x.video22.in) / (x.video22.speed || 1)])];
+            if (e.shiftKey === false) {
+                let best = 8 * span / width;
+                for (const point of points)
+                    for (const edge of [0, len]) {
+                        const dist = Math.abs(next + edge - point);
+                        if (dist < best && point - edge >= 0) {
+                            best = dist;
+                            next = point - edge;
+                        }
+                    }
+            }
+            d.start = next;
+        }
+        else if (mode === 'in') {
+            d.in = Math.max(0, original.in - original.start * rate, Math.min(original.out - step * rate, original.in + delta * rate));
+            d.start = original.start + (d.in - original.in) / rate;
+        }
+        else
+            d.out = Math.max(original.in + step * rate, Math.min(original.duration, original.in + (span - original.start) * rate, original.out + delta * rate)); if (clip)
+            clip.style.cssText = this.clipStyle27(o); }; const finish = () => { target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', finish); target.removeEventListener('pointercancel', finish); this.duration = Math.max(this.duration, d.start + (d.out - d.in) / rate); this.render(); }; target.addEventListener('pointermove', move); target.addEventListener('pointerup', finish); target.addEventListener('pointercancel', finish); };
+        a.splitVideo27 = function () { const o = this.current(), d = o?.video22; if (!d || this.isLocked(o))
+            return; const t = this.time, cut = d.in + (t - d.start) * (d.speed || 1); if (cut <= d.in || cut >= d.out) {
+            this.status = 'Move playhead inside the video clip to split';
+            return;
+        } const f = this.locate(o.id); if (!f)
+            return; if (this.playing)
+            this.play(); this.commit(); const copy = JSON.parse(JSON.stringify(o)); copy.id = this.make('rect', {}).id; copy.name = o.name.replace(/(?: — split)+$| · clip \d+$/g, '') + ' · clip ' + (this.allObjects().filter(x => x.video22?.assetId === d.assetId).length + 1); copy.video22.start = t; copy.video22.in = cut; o.video22.out = cut; f.arr.splice(f.arr.indexOf(o) + 1, 0, copy); this.selected = [copy.id]; this.render(); };
+    }, 100);
+})();
+/* 2.8 timeline display */
+(function () { const timer = setInterval(() => { const a = window.touchDrawer; if (!a?.$refs?.art)
+    return; clearInterval(timer); a.clock28 = function (t) { const cs = Math.max(0, Math.round(t * 100)); return Math.floor(cs / 6000) + ':' + String(Math.floor(cs / 100) % 60).padStart(2, '0') + '.' + String(cs % 100).padStart(2, '0'); }; }, 50); })();
+/* 2.9 integration */
+(function () {
+    const timer = setInterval(() => {
+        const a = window.touchDrawer;
+        if (!a?.$refs?.art)
+            return;
+        clearInterval(timer);
+        a.rulerTicks = function () { const total = Math.max(.001, this.duration), raw = total / Math.max(2, Math.floor(this.timelineWidth() / 80)), steps = [.1, .25, .5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600], step = steps.find(x => x >= raw) || Math.ceil(raw / 3600) * 3600; const out = []; for (let t = 0; t <= total + .000001; t += step) {
+            const label = step < 1 ? t.toFixed(1) + 's' : Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
+            out.push({ id: out.length, t, label });
+        } return out; };
+        const oldSave = a.save, oldLoad = a.load;
+        async function readAsset(id) { const db = await td25DB(); try {
+            return await new Promise((resolve, reject) => { const r = db.transaction('videos').objectStore('videos').get(id); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
+        }
+        finally {
+            db.close();
+        } }
+        function encode(blob) { return new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(blob); }); }
+        a.save = async function () { const project = JSON.parse(this.snapshot()), ids = new Set(this.allObjects().map(o => o.video22?.assetId).filter(Boolean)); if (!ids.size)
+            return oldSave.call(this); try {
+            project.portableMedia29 = {};
+            for (const id of ids) {
+                const blob = await readAsset(id);
+                if (!blob)
+                    throw Error('Missing video: relink before saving a portable project');
+                project.portableMedia29[id] = await encode(blob);
+            }
+            this.download(JSON.stringify(project), 'drawing.touchdrawer.json', 'application/json');
+        }
+        catch (e) {
+            alert(e.message);
+        } };
+        a.load = async function (e) { const f = e.target.files?.[0]; if (f?.name.endsWith('.json')) {
+            try {
+                const d = JSON.parse(await f.text());
+                if (d.portableMedia29) {
+                    TDProject.validate(d);
+                    const mapping = new Map();
+                    for (const [id, data] of Object.entries(d.portableMedia29)) {
+                        if (typeof data !== 'string' || !data.startsWith('data:'))
+                            throw Error('Invalid embedded media');
+                        const blob = await (await fetch(data)).blob();
+                        const next = await td25Store(blob);
+                        mapping.set(id, next);
+                        td25URLs.set(next, URL.createObjectURL(blob));
+                    }
+                    const walk = items => items.forEach(o => { if (o.video22 && mapping.has(o.video22.assetId)) {
+                        o.video22.assetId = mapping.get(o.video22.assetId);
+                        o.video22.src = td25URLs.get(o.video22.assetId);
+                    } walk(o.children || []); });
+                    walk(d.items);
+                    delete d.portableMedia29;
+                    this.commit();
+                    if (this.playing)
+                        this.stop();
+                    this.restore(JSON.stringify(d));
+                    this.duration = d.duration;
+                    this.selected = [];
+                    this.seek(0);
+                    this.fitCanvas();
+                    this.render();
+                    e.target.value = '';
+                    return;
+                }
+            }
+            catch (err) {
+                alert('Project load failed: ' + err.message);
+                return;
+            }
+        } return oldLoad.call(this, e); };
+    }, 300);
+})();
+/* TouchDrawer 3.1 project duration */
+(function () {
+    const prior = drawer;
+    drawer = function () {
+        const a = prior();
+        return Object.assign(a, { endMenu31: false,
+            clipEnd31(o) { const d = o?.video22; return d ? Number(d.start || 0) + (Number(d.out) - Number(d.in)) / (Number(d.speed) || 1) : 0; },
+            fitMedia31() { const ends = this.allObjects().filter(o => o.video22).map(o => this.clipEnd31(o)); for (const m of this.media69 || []) {
+                const start = Number(m.start || 0), len = Number(m.duration || 0);
+                if (len > 0)
+                    ends.push(start + len);
+            } if (!ends.length) {
+                this.status = 'No timed media to fit';
+                return;
+            } this.setDuration(Math.max(...ends)); },
+            setDuration(v) { const n = Number(v); if (!Number.isFinite(n) || n < 1 / this.fps)
+                return; if (this.playing)
+                this.play(); this.commit(); this.duration = n; this.previewStartRC = Math.min(this.previewStartRC || 0, Math.max(0, n - 1 / this.fps)); if (this.previewEndRC > n)
+                this.previewEndRC = n; if (this.previewEndRC && this.previewEndRC <= this.previewStartRC)
+                this.previewEndRC = 0; this.seek(Math.min(this.time, n)); this.status = 'Project end: ' + this.clock28(n); },
+            dragEnd31(e) { if (e.button !== 0)
+                return; const target = e.currentTarget, base = this.duration, w = target.closest('.ruler-body').clientWidth, x = e.clientX, step = 1 / this.fps; let next = base; target.setPointerCapture(e.pointerId); const move = ev => { next = Math.max(step, Math.round((base + (ev.clientX - x) * base / Math.max(1, w)) / step) * step); target.style.transform = 'translateX(' + Math.max(-w + 8, ev.clientX - x) + 'px)'; target.textContent = 'END ' + this.clock28(next); const grid = target.closest('.anim-grid'); if (grid) {
+                grid.style.setProperty('--td33-end-offset', Math.max(-w + 8, ev.clientX - x) + 'px');
+                grid.classList.add('td33-drag-end');
+            } }; const cleanup = () => { target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', up); target.removeEventListener('pointercancel', cancel); target.style.transform = ''; target.textContent = 'END'; const grid = target.closest('.anim-grid'); if (grid) {
+                grid.style.removeProperty('--td33-end-offset');
+                grid.classList.remove('td33-drag-end');
+            } }; const up = () => { cleanup(); if (next !== base)
+                this.setDuration(next); }; const cancel = () => cleanup(); target.addEventListener('pointermove', move); target.addEventListener('pointerup', up); target.addEventListener('pointercancel', cancel); }
+        });
+    };
+})();
+/* 3.2 media-aware frame serialization */
+const td32Collapsed = new Map();
+(function () {
+    const prior = drawer;
+    drawer = function () {
+        const a = prior();
+        const media = new Map();
+        async function waitEvent(v, event, action) { return new Promise((resolve, reject) => { const finish = (err) => { clearTimeout(timer); v.removeEventListener(event, ok); v.removeEventListener('error', bad); err ? reject(err) : resolve(); }; const ok = () => finish(), bad = () => finish(Error('Cannot decode video')); const timer = setTimeout(() => finish(Error('Video decode timed out; relink media or check codec')), 12000); v.addEventListener(event, ok, { once: true }); v.addEventListener('error', bad, { once: true }); try {
+            action();
+        }
+        catch (e) {
+            finish(e);
+        } }); }
+        async function source(d) { if (!d.assetId)
+            return d.src; if (td25URLs.has(d.assetId))
+            return td25URLs.get(d.assetId); const db = await td25DB(); try {
+            const blob = await new Promise((resolve, reject) => { const req = db.transaction('videos').objectStore('videos').get(d.assetId); req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
+            if (!blob)
+                throw Error('Missing video asset: relink before export');
+            const url = URL.createObjectURL(blob);
+            td25URLs.set(d.assetId, url);
+            return url;
+        }
+        finally {
+            db.close();
+        } }
+        a.exportAudio36 = true;
+        a.td36Source = source;
+        a.td32Frame = async function (t) { const frames = new Map(); for (const o of this.allObjects()) {
+            const d = o.video22;
+            if (!d || o.hidden || d.hideVideo33)
+                continue;
+            const pos = (t - d.start) * (d.speed || 1) + d.in;
+            if (pos < d.in || pos >= d.out)
+                continue;
+            const src = await source(d);
+            if (!src)
+                throw Error('Missing video source: ' + o.name);
+            let v = media.get(src);
+            if (!v) {
+                v = document.createElement('video');
+                v.muted = true;
+                v.playsInline = true;
+                v.preload = 'auto';
+                await waitEvent(v, 'loadeddata', () => { v.src = src; v.load(); });
+                media.set(src, v);
+            }
+            const target = Math.min(pos, Math.max(0, v.duration - .001));
+            if (Math.abs(v.currentTime - target) > .001 || v.seeking)
+                await waitEvent(v, 'seeked', () => { v.currentTime = target; });
+            if (v.readyState < 2)
+                await waitEvent(v, 'loadeddata', () => { });
+            const c = document.createElement('canvas');
+            c.width = Math.max(1, Math.round(+o.attrs.width || v.videoWidth));
+            c.height = Math.max(1, Math.round(+o.attrs.height || v.videoHeight));
+            td34Paint(c, v, d);
+            frames.set(o.id, c.toDataURL('image/png'));
+        } this.td32ExportFrames = frames; try {
+            return this.svgString(false, t);
+        }
+        finally {
+            this.td32ExportFrames = null;
+        } };
+        return a;
+    };
+})();
+function td34Paint(c, source, d) { const w = source.videoWidth || source.width, h = source.videoHeight || source.height; if (!w || !h)
+    return; const ctx = c.getContext('2d'), s = Math.min(c.width / w, c.height / h) * Math.max(.1, d.frameScale34 ?? 1); ctx.clearRect(0, 0, c.width, c.height); ctx.drawImage(source, (c.width - w * s) / 2 + (d.frameX34 || 0) * c.width / 100, (c.height - h * s) / 2 + (d.frameY34 || 0) * c.height / 100, w * s, h * s); }
+/* 3.5 visual footage mode: frame stays stationary, gestures operate in local coordinates. */
+(function () {
+    const timer = setInterval(() => {
+        const a = window.touchDrawer;
+        if (!a?.$refs?.svg)
+            return;
+        clearInterval(timer);
+        const svg = a.$refs.svg;
+        let id = null, points = new Map(), base = null, changed = false;
+        const bar = document.createElement('div');
+        bar.className = 'td35-footagebar';
+        bar.hidden = true;
+        bar.innerHTML = '<span>Footage · drag / pinch</span><button type="button" data-reset>Reset</button><button type="button" data-done>Done</button>';
+        svg.parentElement.append(bar);
+        function object() { return a.allObjects().find(o => o.id === id && o.video22); }
+        function exit() { id = null; points.clear(); base = null; bar.hidden = true; svg.classList.remove('td35-footage'); }
+        a.td35Toggle = function (o) { if (!o?.video22 || a.isLocked(o))
+            return; if (id === o.id) {
+            exit();
+            return;
+        } if (a.playing)
+            a.play(); a.choose(o.id); id = o.id; bar.hidden = false; svg.classList.add('td35-footage'); };
+        bar.querySelector('[data-done]').onclick = exit;
+        bar.querySelector('[data-reset]').onclick = () => { const o = object(); if (!o)
+            return; a.commit(); Object.assign(o.video22, { frameX34: 0, frameY34: 0, frameScale34: 1 }); a.render(); };
+        function local(e) { const g = a.$refs.art.querySelector('[data-id="' + CSS.escape(id) + '"]'); const m = g?.getScreenCTM(); return m ? new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()) : null; }
+        function rebase() { const o = object(), p = [...points.values()]; if (!o || !p.length) {
+            base = null;
+            return;
+        } const d = o.video22; base = { x: d.frameX34 || 0, y: d.frameY34 || 0, s: d.frameScale34 ?? 1, cx: p.reduce((n, q) => n + q.x, 0) / p.length, cy: p.reduce((n, q) => n + q.y, 0) / p.length, dist: p.length > 1 ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0 }; }
+        svg.addEventListener('dblclick', e => { const o = a.current(); if (o?.video22 && !a.isLocked(o)) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            a.td35Toggle(o);
+        } }, true);
+        svg.addEventListener('pointerdown', e => { if (!id)
+            return; const o = object(); if (!o || a.isLocked(o)) {
+            exit();
+            return;
+        } const p = local(e); if (!p)
+            return; e.preventDefault(); e.stopImmediatePropagation(); if (!points.size)
+            changed = false; points.set(e.pointerId, p); svg.setPointerCapture(e.pointerId); rebase(); }, true);
+        svg.addEventListener('pointermove', e => { if (!points.has(e.pointerId) || !base)
+            return; e.preventDefault(); e.stopImmediatePropagation(); const p = local(e), o = object(); if (!p || !o)
+            return; points.set(e.pointerId, p); const ps = [...points.values()], cx = ps.reduce((n, q) => n + q.x, 0) / ps.length, cy = ps.reduce((n, q) => n + q.y, 0) / ps.length; if (!changed) {
+            a.commit();
+            changed = true;
+        } const d = o.video22; d.frameX34 = base.x + 100 * (cx - base.cx) / Math.max(1, +o.attrs.width); d.frameY34 = base.y + 100 * (cy - base.cy) / Math.max(1, +o.attrs.height); if (ps.length > 1 && base.dist > 0)
+            d.frameScale34 = Math.max(.1, Math.min(5, base.s * Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y) / base.dist)); a.render(); }, true);
+        for (const type of ['pointerup', 'pointercancel'])
+            svg.addEventListener(type, e => { if (!points.has(e.pointerId))
+                return; e.stopImmediatePropagation(); points.delete(e.pointerId); rebase(); }, true);
+        window.addEventListener('keydown', e => { if (e.key === 'Escape')
+            exit(); });
+        setInterval(() => { if (id && (!object() || a.current()?.id !== id))
+            exit(); }, 200);
+    }, 100);
+})();
+/* TouchDrawer 3.8: use the live editor SVG, never a second playback clock. */
+(function () {
+    const timer = setInterval(() => {
+        const a = window.touchDrawer, button = document.getElementById('td38-preview');
+        if (!a?.$refs?.svg || !button)
+            return;
+        clearInterval(timer);
+        const svg = a.$refs.svg, stage = svg.parentElement;
+        let active = false, saved = null, raf = 0, native = false;
+        const player = document.createElement('div');
+        player.className = 'td38-player';
+        player.hidden = true;
+        player.setAttribute('aria-label', 'Fullscreen playback');
+        const paths = { start: '<path d="M6 5v14m13-14L8 12l11 7z"/>', play: '<path d="M8 5l12 7-12 7z" fill="currentColor"/>', end: '<path d="M18 5v14M5 5l11 7-11 7z"/>', exit: '<path d="M3 8h5V3m13 5h-5V3M8 21v-5H3m13 5v-5h5"/>' };
+        const make = (action, label) => { const b = document.createElement('button'); b.type = 'button'; b.dataset.action = action; b.title = label; b.setAttribute('aria-label', label); b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + paths[action] + '</svg>'; return b; };
+        const center = document.createElement('div');
+        center.className = 'td38-center';
+        const start = make('start', 'Go to beginning'), play = make('play', 'Play'), end = make('end', 'Go to end'), exit = make('exit', 'Exit fullscreen');
+        exit.className = 'td38-exit';
+        center.append(start, play, end);
+        player.append(center, exit);
+        stage.append(player);
+        function sync() { if (!active)
+            return; center.hidden = exit.hidden = !!a.playing; }
+        function watch() { if (!active)
+            return; sync(); raf = requestAnimationFrame(watch); }
+        function toggle() { if (!active)
+            return; a.play(); sync(); }
+        function leave() { if (!active)
+            return; active = false; cancelAnimationFrame(raf); if (a.playing)
+            a.play(); stage.classList.remove('td38-preview'); player.hidden = true; a.view = saved.view; a.previewStartRC = saved.start; a.previewEndRC = saved.end; a.render(); if (document.fullscreenElement === stage)
+            document.exitFullscreen().catch(() => { }); native = false; button.focus(); }
+        function enter() { if (active)
+            return; if (a.playing)
+            a.play(); saved = { view: [...a.view], start: a.previewStartRC, end: a.previewEndRC }; a.previewStartRC = 0; a.previewEndRC = a.duration; active = true; stage.classList.add('td38-preview'); player.hidden = false; a.view = a.exportBounds(); a.render(); sync(); watch(); if (stage.requestFullscreen) {
+            try {
+                Promise.resolve(stage.requestFullscreen()).then(() => { if (active)
+                    native = document.fullscreenElement === stage;
+                else if (document.fullscreenElement === stage)
+                    document.exitFullscreen().catch(() => { }); }).catch(() => { });
+            }
+            catch { }
+        } }
+        button.addEventListener('click', enter);
+        player.addEventListener('click', e => { if (!e.target.closest('button'))
+            toggle(); });
+        start.onclick = () => { a.seek(0); sync(); };
+        end.onclick = () => { a.seek(a.duration); sync(); };
+        play.onclick = toggle;
+        exit.onclick = leave;
+        document.addEventListener('fullscreenchange', () => { if (active && native && document.fullscreenElement !== stage)
+            leave(); });
+        document.addEventListener('keydown', e => { if (!active)
+            return; if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            leave();
+        }
+        else if (e.code === 'Space' && !e.target.closest('button')) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            toggle();
+        } }, true);
+    }, 100);
 })();

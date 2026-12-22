@@ -1,1 +1,1 @@
-<svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" viewBox="0 0 24 24"><path d="M9 3l6 6-6 6-6-6zM18 13v8m-4-4h8"></path></svg>
+<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l9 9-9 9-9-9z"></path><circle cx="12" cy="12" r="2" :fill="autoKey?'currentColor':'none'"></circle></svg>

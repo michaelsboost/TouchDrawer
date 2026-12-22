@@ -1,4 +1,4 @@
-# TouchDrawer 2.0 user guide
+# TouchDrawer 2.1 user guide
 
 ## Workspace
 The left dock selects drawing and editing tools; the right dock shows actions for the current selection. The bottom panels expose Animate, Layers, Styles, Properties, Media and History. Drag panel handles to adjust available workspace. Use Pan to navigate, zoom and fit the artwork or canvas.
@@ -55,3 +55,21 @@ The Motion graphics gallery combines Follow Path, Path Reveal, Magic particles a
 
 ### Follow Path
 Select an object or group, add Follow Path, choose a guide path and animate Progress from 0 to 100. Orient to path follows the tangent; rotation offset adjusts the forward direction.
+
+## Video editing
+
+Import a video through Media and place it in the composition. Select the video to edit its geometry, timeline placement, source trim, playback speed, volume and mute state. Use the timeline clip controls to split or trim footage. Video framing controls adjust the footage inside its frame independently of the outer object transform. Double-click a selected, unlocked video to enter framing mode; use the framing controls or touch gestures to reposition and scale the footage. Preview the result before export.
+
+Use track visibility, lock and mute controls where available to manage the timeline. Keep the original media accessible; relink missing sources when requested.
+
+## Dynamic counters
+
+Select an editable text object and add a Counter modifier. Configure the rate and timing, then play or scrub the timeline to inspect the changing text. The Every life counts demo uses a timeline-driven counter at an estimated 2,736 land animals per second and includes editable attribution text. Open the demo to inspect its settings or use Play preview in the gallery.
+
+## Fullscreen preview
+
+Select the fullscreen icon beside Donate to preview the composition without editing tools. Tap the composition to play or pause. While paused, the centered overlay offers jump to beginning, play and jump to end; the upper-right control exits fullscreen. Controls disappear immediately during playback without resizing the artwork. Native fullscreen is used where available, with an in-app fallback. Desktop users can also use Space and Escape.
+
+Fullscreen preview is suitable for presentations and device screen recording. Screen recording is handled by the operating system and may have its own audio and quality restrictions. For a rendered file, use Export instead.
+
+See [exports](EXPORTS.md) for video encoding requirements and [audio timeline](AUDIO-TIMELINE.md) for audio limitations.
