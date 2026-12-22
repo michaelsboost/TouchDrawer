@@ -55,3 +55,11 @@ A compatible secure browser must provide WebCodecs VideoEncoder and VideoFrame; 
 Source audio is mixed from eligible visible, unmuted video objects with positive volume. Clip placement, trim, speed and volume are applied. The mix is stereo at 48 kHz and has a 15-minute output limit. Standalone audio timeline clips are not included in this pipeline. Native web animation remains a separate export path for supported timeline audio; do not assume it reproduces every video feature.
 
 If encoding fails, check codec support, source availability and network access. Try the other container or lower resolution/frame rate if resource limits are encountered. If source audio cannot be decoded, use a supported source or explicitly disable source audio. There is no automatic real-time recorder fallback in this pipeline. Inspect the saved file independently for duration, framing, audio and synchronization. Fullscreen preview is not an encoded-file validation.
+
+## Chroma Key and raster modifiers
+
+Chroma Key removes matching background colors non-destructively during video frame rendering. Compatible raster modifiers can warp or fragment footage while retaining alpha for composition with underlying layers. The source video is not rewritten by these effects; final quality still depends on source footage, output dimensions, frame rate, bitrate and codec.
+
+Preview the composition at several playhead positions, then inspect the actual exported file for correct key edges, transparency within the composition, fragment clipping, timing and modifier visibility. GPU texture warps require WebGL and fragments are currently bounded by the video frame. Spatial and pixel effects do not guarantee arbitrary cross-category stack ordering.
+
+Transparency inside the composition does not imply an alpha-capable MP4 or WebM output. Do not assume standalone web engines reproduce all video modifiers; use the compatibility checker and test the chosen format. Browser and encoded-file regression testing is required before claiming full export parity for these effects. Existing audio limitations and codec requirements above still apply.

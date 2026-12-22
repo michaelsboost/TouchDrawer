@@ -51,3 +51,30 @@ flowchart TD
 ```
 
 Keep playback and export timing independent of rendering speed. Preserve media references and historical internal identifiers when refactoring; they may be used by bindings, project data and later method overrides. See [exports](EXPORTS.md) for codec and dependency details.
+
+## Shared color controls and sampling
+
+`sharedColor441` provides the common color control: a swatch opens the picker, one editable field accepts CSS color values, and a dedicated eyedropper starts sampling. Preserve opacity where supported; Chroma Key uses an opaque key color. Keep input validation, committed values and undo history consistent across callers.
+
+Composition sampling uses a rendered artwork snapshot rather than editor handles and overlays. Chroma Key uses `tdVideoEye` and original video frames instead, so the removed background can still be sampled. Keep these sampling paths distinct and account for media availability, transforms and browser canvas security restrictions.
+
+## Video modifier pipeline
+
+Video modifiers use the native `mods81` stack and animated property evaluation. `tdMigrateKey` migrates legacy key settings. `tdKeyFrame` and `tdVideoKeyFrame` handle keyed video frames; `tdRasterWarp` handles texture warps, `tdFragmentFrame` creates textured fragments, and `tdVideoSpatial` handles spatial duplication. `tdVideoKinds` defines the supported video modifier types. Preserve original media and alpha throughout rendering.
+
+Supported video modifiers include Chroma Key, Linear Array, Radial Array, Mirror, Twist, Bend, Taper, Bulge/Pinch, Pucker & Bloat, Perspective, Round Corners, Follow Path, Fracture, Explode, Shatter and Crumble. Vector-only and unfinished raster effects remain unavailable. GPU warps require WebGL; fragmentation is bounded by the video frame. Spatial duplication is handled separately from pixel effects, so arbitrary cross-category stack ordering is not guaranteed.
+
+Modifier visibility must remain reversible and consistent with animation snapshots. Keep timeline ruler, tracks, playhead and clip coordinates aligned through zoom and scrolling. Reuse existing modifier headers and property controls instead of introducing parallel UI components.
+
+## Contributor source map
+
+| Area | Search for |
+| --- | --- |
+| Editor and geometry | `drawer()`, `TDCore`, `TDGeometry`, `tdApplyModifiers` |
+| Animation evaluation | `TDAnimation`, `tdRepeatTime`, `tdSnapshot429`, `tdEvaluate429` |
+| Media storage | `td25DB`, `td25Resolve` |
+| Video painting | `td34Paint`, `tdVideoKeyFrame` |
+| Color and raster effects | `sharedColor441`, `tdVideoEye`, `tdRasterWarp`, `tdFragmentFrame`, `tdVideoSpatial` |
+| Export | `TDExport`, `td37Muxer` |
+
+See [development](DEVELOPMENT.md) for maintenance and regression testing.

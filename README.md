@@ -9,7 +9,7 @@ TouchDrawer brings illustration, design, animation and multimedia production tog
 ![TouchDrawer promotional banner](imgs/promo.png)
 
 [![Launch TouchDrawer](https://img.shields.io/badge/🚀_Launch-TouchDrawer-16a34a?style=for-the-badge)](https://michaelsboost.com/TouchDrawer/)
-[![Version](https://img.shields.io/badge/version-2.1-ff2b75?style=for-the-badge)](https://github.com/michaelsboost/TouchDrawer)
+[![Version](https://img.shields.io/badge/version-2.2-ff2b75?style=for-the-badge)](https://github.com/michaelsboost/TouchDrawer)
 [![MIT License](https://img.shields.io/badge/license-MIT-blue?style=for-the-badge)](LICENSE.md)
 [![Stars](https://img.shields.io/github/stars/michaelsboost/TouchDrawer?style=for-the-badge)](https://github.com/michaelsboost/TouchDrawer/stargazers)
 [![Issues](https://img.shields.io/github/issues/michaelsboost/TouchDrawer?style=for-the-badge)](https://github.com/michaelsboost/TouchDrawer/issues) 
@@ -20,11 +20,12 @@ TouchDrawer brings illustration, design, animation and multimedia production tog
 ## ✨ What can you do?
 
 - ✏️ **Draw** with freehand tools, shapes, text and editable Bézier paths.
-- 🎨 **Design** with fills, strokes, gradients, layers, groups, Boolean operations and visual effects.
+- 🎨 **Design** with fills, strokes, gradients, layers, groups, Boolean operations and visual effects, with a shared color picker supporting direct CSS color entry and eyedropper sampling.
 - 🖼️ **Import and trace** artwork, converting bitmap images into editable vector paths.
 - 🎬 **Animate** with keyframes, easing, repeat controls, frame-by-frame drawing and onion skinning.
 - ✨ **Create motion graphics** with particles, motion trails, path reveal, Follow Path, dynamic counters and procedural modifiers.
-- 🎥 **Edit video** with timeline-based clips, trimming, splitting, transformations, masks and source audio controls.
+- 🎥 **Edit video** with timeline-based clips, trimming, splitting, transformations, masks, source audio controls and non-destructive Chroma Key background removal.
+- 🧩 **Transform footage** with compatible stackable video modifiers, including arrays, mirror, perspective, bend, twist, fracture, shatter, explode and crumble.
 - 🎵 **Work with audio** using a multitrack timeline, clip trimming, splitting and microphone recording.
 - 🖥️ **Preview fullscreen** with tap-to-play and pause, instant overlay controls and distraction-free playback for presentations or screen recording.
 - 🧩 **Explore editable demos** to learn animation, motion graphics, procedural effects and dynamic text.
@@ -52,7 +53,7 @@ TouchDrawer is an independent project with overlapping capabilities, rather than
 
 | Guide | What you'll learn |
 | --- | --- |
-| [User guide](docs/USER-GUIDE.md) | Drawing, editing, layers, effects and animation |
+| [User guide](docs/USER-GUIDE.md) | Drawing, editing, color controls, video modifiers and animation |
 | [Audio timeline](docs/AUDIO-TIMELINE.md) | Audio clips, recording, trimming and synchronization |
 | [Export guide](docs/EXPORTS.md) | Export formats, animation engines and compatibility |
 | [Editable demos](json/README.md) | Example projects to open, explore and modify |
@@ -106,7 +107,7 @@ Import [touchdrawer-kodeWeave.json](touchdrawer-kodeWeave.json) to edit the self
 | `docs/` | User and developer documentation |
 | `json/` | Individual editable demo projects |
 | `imgs/` and `svgs/` | Application artwork and assets |
-| `build.sh` | Reproducible build script |
+| `build-termux.sh` | Reproducible build script |
 
 The repository is both the application and its development environment. GitHub Pages serves the repository root directly.
 

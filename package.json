@@ -1,6 +1,6 @@
 {
   "name": "touchdrawer",
-  "version": "2.1",
+  "version": "2.2",
   "type": "module",
   "scripts": {
     "build:css": "postcss src/bundle.css -o dist/bundle.css",

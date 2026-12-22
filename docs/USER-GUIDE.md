@@ -1,4 +1,4 @@
-# TouchDrawer 2.1 user guide
+# TouchDrawer 2.2 user guide
 
 ## Workspace
 The left dock selects drawing and editing tools; the right dock shows actions for the current selection. The bottom panels expose Animate, Layers, Styles, Properties, Media and History. Drag panel handles to adjust available workspace. Use Pan to navigate, zoom and fit the artwork or canvas.
@@ -73,3 +73,21 @@ Select the fullscreen icon beside Donate to preview the composition without edit
 Fullscreen preview is suitable for presentations and device screen recording. Screen recording is handled by the operating system and may have its own audio and quality restrictions. For a rendered file, use Export instead.
 
 See [exports](EXPORTS.md) for video encoding requirements and [audio timeline](AUDIO-TIMELINE.md) for audio limitations.
+
+## Color picker and eyedropper
+
+Tap the color square to open or close the picker. Edit the adjacent text field directly using HEX (`#ff6600`), RGB (`rgb(255, 102, 0)`), HSL (`hsl(24, 100%, 50%)`), alpha variants or named CSS colors such as `coral`. Valid entries are normalized for display; invalid entries retain the previous valid color. Use the opacity slider where available and saved swatches for repeated colors.
+
+Tap the eyedropper beside the field and select a visible color on the artwork. Composition sampling is intended to work across layers, including animated artwork at the current playhead. If sampling fails, check that the media is loaded and accessible. Chroma Key has a dedicated source-footage sampling mode.
+
+## Green screen and video modifiers
+
+1. Import a video and move the playhead inside its clip.
+2. Select the video, open Modifiers and add Chroma Key.
+3. Choose the background color using the swatch, text field or source-video eyedropper.
+4. Adjust Similarity to remove matching colors, Edge softness to soften transitions, Spill suppression to reduce unwanted key-color reflections, and Edge refinement to adjust the matte boundary.
+5. Place artwork or footage beneath the keyed video to replace the background. Toggle modifier visibility to compare with the original without deleting settings.
+
+The native modifier controls support collapsing, visibility, reordering, duplication and removal. Compatible video effects include arrays, mirror, twist, bend, taper, bulge/pinch, pucker & bloat, perspective, round corners, Follow Path, fracture, explode, shatter and crumble. Combine them with Chroma Key for motion graphics. Some vector-only or unfinished raster effects remain unavailable for video. GPU warps require WebGL, fragments are bounded by the video frame, and not every cross-category ordering produces a different result.
+
+Original media remains unchanged. Good lighting and a uniform background help preserve edges; preview the result and inspect the exported file separately. See [exports](EXPORTS.md) for limitations.
