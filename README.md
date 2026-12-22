@@ -31,6 +31,23 @@ TouchDrawer brings illustration, design, animation and multimedia production tog
 - 📦 **Export** SVG, PNG, PDF, PNG sequences, GIF, MP4, WebM and web animations.
 - 📱 **Create anywhere** with a responsive, touch-friendly browser workspace.
 
+## 🔄 Coming from other creative software?
+
+TouchDrawer combines familiar tools and workflows from vector graphics editors, graphic design software, 2D animation tools, motion graphics applications and video editors into one free, open-source creative studio.
+
+Creative workflow| Similar software
+| --- | --- |
+Vector drawing and SVG editing| Adobe Illustrator, Inkscape, Affinity Designer, CorelDRAW
+Graphic design and illustration| Figma, Canva, Adobe Express
+Keyframe animation and motion graphics| Adobe After Effects, Rive, Cavalry
+Frame-by-frame animation| Adobe Animate, Krita, OpenToonz, Synfig Studio, Pencil2D
+Video editing and multimedia| CapCut, Adobe Premiere Pro, Kdenlive, Shotcut, OpenShot
+Interactive and web animation| SVG/SMIL, CSS Animations, Web Animations API, GSAP
+
+Whether you're working with Bézier paths, layers, masks, keyframes, easing, onion skinning, video clips or audio, TouchDrawer brings these familiar creative workflows together in a touch-friendly, browser-based workspace on mobile and desktop.
+
+TouchDrawer is an independent project with overlapping capabilities, rather than a feature-for-feature replacement for every application listed above.
+
 ## 📚 Documentation
 
 | Guide | What you'll learn |
